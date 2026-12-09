@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#1b2440" />
+  <meta name="description" content="Stick the Landing: a physics ragdoll flip game in five levels. Backflips and front flips: hold to tuck and spin, release to open up, land on your feet in the zone and earn up to three stars." />
+  <title>Stick the Landing</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231b2440'/%3E%3Cpath d='M14 46a20 20 0 1 1 32 4' fill='none' stroke='%237dffb0' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M40 44l7 7 3-10z' fill='%237dffb0'/%3E%3Ccircle cx='32' cy='30' r='6' fill='%23ff6b4a'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <main id="stage">
+    <div id="frame">
+      <canvas id="view" aria-label="Stick the Landing game view"></canvas>
+
+      <div id="hud" aria-live="off">
+        <div class="hud-left">
+          <div class="hud-item"><small>score</small><b id="score">0</b></div>
+          <div class="hud-item"><small>lives</small><b id="lives" class="lives">♥♥♥</b></div>
+        </div>
+        <div class="hud-item hud-objective"><small id="level-name">objective</small><b id="objective">1/3</b>
+          <!-- which trick this objective wants: lit at the spawn and through the crouch -->
+          <span id="trick-cue" class="trick-cue"><svg class="spin-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 15A8 8 0 1 0 5 15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M1.6 11.4 5 16.4l4.4-3.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><b id="trick-name">Backflip</b></span></div>
+        <div class="hud-right">
+          <button id="btn-restart" class="icon-btn" type="button" title="Restart objective (R)" aria-label="Restart objective">↺</button>
+          <button id="btn-pause" class="icon-btn" type="button" title="Pause (Esc / P)" aria-label="Pause">❚❚</button>
+        </div>
+      </div>
+
+      <div id="trick" class="trick" aria-hidden="true"><b id="trick-points">0</b><span id="trick-deg">0°</span></div>
+      <div id="grade" class="grade" aria-live="polite"></div>
+      <p id="hint" class="hint gone">Hold <kbd>Space</kbd>, click or touch to flip. Keep holding to tuck and spin faster;<br />let go to open up. Land on your feet in the <span class="zone-word">green zone</span>.</p>
+      <pre id="debug" class="debug" hidden></pre>
+
+    </div>
+
+    <!-- Menus and result screens cover the whole window (not just the 16:9 frame), so they stay
+         readable on a phone held upright. -->
+    <section id="screen-start" class="screen screen-menu" hidden>
+      <div class="card title-card">
+        <h1>Stick the Landing</h1>
+        <p class="tagline">One button. Backflips and front flips. Land on your feet.</p>
+        <button id="btn-play" type="button">Play</button>
+        <p id="start-progress" class="keys"></p>
+        <div class="sound-row">
+          <button id="btn-sound-start" type="button" class="secondary sound-toggle" aria-pressed="true">Sound: on</button>
+          <label class="volume">Volume <input id="volume-start" type="range" min="0" max="100" step="5" value="60" aria-label="Volume" /></label>
+        </div>
+        <p class="keys"><kbd>Space</kbd> / click / touch: hold to flip, let go to open up &nbsp; <kbd>M</kbd> mute</p>
+      </div>
+    </section>
+
+    <section id="screen-select" class="screen screen-menu" hidden>
+      <div class="card select-card">
+        <h2>Levels</h2>
+        <ol id="level-list" class="level-list"></ol>
+        <button id="btn-select-back" type="button" class="secondary">Back</button>
+        <p class="keys">Arrow keys to choose, <kbd>Enter</kbd> to play, <kbd>Esc</kbd> back</p>
+      </div>
+    </section>
+
+    <section id="screen-pause" class="screen" hidden>
+      <div class="card">
+        <h2>Paused</h2>
+        <button id="btn-resume" type="button">Resume</button>
+        <button id="btn-pause-restart" type="button" class="secondary">Restart objective</button>
+        <button id="btn-pause-level" type="button" class="secondary">Restart level</button>
+        <button id="btn-pause-select" type="button" class="secondary">Level select</button>
+        <div class="sound-row">
+          <button id="btn-sound-pause" type="button" class="secondary sound-toggle" aria-pressed="true">Sound: on</button>
+          <label class="volume">Volume <input id="volume-pause" type="range" min="0" max="100" step="5" value="60" aria-label="Volume" /></label>
+        </div>
+        <p class="keys"><kbd>Space</kbd> / touch: flip &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>Esc</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>F1</kbd> debug</p>
+      </div>
+    </section>
+
+    <section id="screen-failed" class="screen" hidden>
+      <div class="card">
+        <h2>Level failed</h2>
+        <p>Out of lives. Score <b id="failed-score">0</b></p>
+        <button id="btn-retry" type="button">Retry</button>
+        <button id="btn-failed-select" type="button" class="secondary">Levels</button>
+      </div>
+    </section>
+
+    <section id="screen-complete" class="screen" hidden>
+      <div class="card">
+        <h2>Level complete</h2>
+        <div id="complete-stars" class="stars big-stars" aria-label="0 of 3 stars"><span>★</span><span>★</span><span>★</span></div>
+        <p id="complete-thresholds" class="keys thresholds"></p>
+        <ul id="complete-list" class="results"></ul>
+        <p class="big">Score <b id="complete-score">0</b></p>
+        <p>Best <b id="complete-best">0</b> <span id="complete-new" class="new" hidden>new best!</span></p>
+        <button id="btn-next" type="button">Next level</button>
+        <button id="btn-again" type="button" class="secondary">Retry</button>
+        <button id="btn-complete-select" type="button" class="secondary">Levels</button>
+      </div>
+    </section>
+  </main>
+  <noscript><p class="noscript">Stick the Landing needs JavaScript.</p></noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

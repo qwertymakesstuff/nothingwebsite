@@ -154,6 +154,13 @@
     "group": "flash"
   },
   {
+    "name": "Stick the Landing",
+    "image": "banners/stick-the-landing.svg",
+    "url": "https://missing.website/stick-the-landing/",
+    "description": "Physics ragdoll backflips and front flips across five levels: hold to tuck and spin, let go to open up, land in the zone and earn up to three stars.",
+    "group": "flash"
+  },
+  {
     "name": "Granny",
     "image": "banners/granny.svg",
     "url": "https://missing.website/granny/",

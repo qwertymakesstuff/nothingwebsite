@@ -1,0 +1,490 @@
+// Canvas 2D drawing: sky, parallax background, terrain, crates, the finish zone and the player.
+// Everything is drawn in code. Colours and the background come from the level's theme
+// (themes.js); only the player's colours live here. Bodies are drawn between their last two
+// physics states (interpolated) so motion is smooth at any display refresh rate.
+
+import { VIEW_W, VIEW_H, CAMERA_OFFSET_Y } from './config.js';
+import { CAMERA_SMOOTH_X, CAMERA_SMOOTH_Y } from './tuning.js';
+import { THEMES, COMMON } from './themes.js';
+import { surfaceY } from './levels.js';
+
+const COLORS = {
+  hoodie: '#ff6b4a', hoodieDark: '#c9452c', pants: '#2b3a67', pantsDark: '#1d2849',
+  skin: '#f2c6a0', skinDark: '#d9a47c', hair: '#3a2618', shoe: '#f4f4f4', sole: '#30333a',
+};
+
+// part name -> [fill, fill for the far side]
+const PART_COLORS = {
+  Head: [COLORS.skin], UpperTorso: [COLORS.hoodie], MiddleTorso: [COLORS.hoodie], LowerTorso: [COLORS.pants],
+  Arm: [COLORS.hoodie, COLORS.hoodieDark], Forearm: [COLORS.hoodie, COLORS.hoodieDark], Hand: [COLORS.skin, COLORS.skinDark],
+  Thigh: [COLORS.pants, COLORS.pantsDark], Calf: [COLORS.pants, COLORS.pantsDark], Foot: [COLORS.shoe, '#cfcfcf'],
+};
+const FAR = ['ArmL', 'ForearmL', 'HandL', 'ThighL', 'CalfL', 'FootL'];
+const MID = ['LowerTorso', 'MiddleTorso', 'UpperTorso', 'Head'];
+const NEAR = ['ThighR', 'CalfR', 'FootR', 'ArmR', 'ForearmR', 'HandR'];
+const DRAW_ORDER = [...FAR, ...MID, ...NEAR];
+
+const lerpAngle = (a, b, t) => a + (b - a) * t;
+
+function interp(body, alpha) {
+  const u = body.getUserData();
+  const p = u.prev, c = u.cur;
+  if (!p || !c) { const q = body.getPosition(); return { x: q.x, y: q.y, a: body.getAngle() }; }
+  return { x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha, a: lerpAngle(p.a, c.a, alpha) };
+}
+
+export class Renderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.cam = { x: 0, y: 0, snap: true };
+    this.debug = false;
+    this.layers = null;
+    this.themeKey = null;
+  }
+
+  // The parallax silhouettes for a theme, generated once from its fixed seed.
+  setTheme(key) {
+    if (this.themeKey === key) return;
+    this.themeKey = key;
+    this.theme = THEMES[key] || THEMES.yard;
+    const px = this.theme.parallax;
+    let seed = px.seed || 1;
+    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    const make = L => {
+      if (!L) return [];
+      const out = [];
+      const jitter = L.jitter ?? L.spacing * 0.45, w = L.w || [1, 1], h = L.h || [1, 1];
+      for (let i = 0; i < L.count; i++) {
+        const item = { x: i * L.spacing + rnd() * jitter, w: w[0] + rnd() * w[1], h: h[0] + rnd() * h[1] };
+        if (L.shape !== 'hills') item.lit = rnd() > 1 - (L.lit ?? 0);
+        out.push(item);
+      }
+      return out;
+    };
+    this.layers = { far: make(px.far), near: make(px.near) };
+    this.starsky = px.starsky ? Array.from({ length: 90 }, () => ({ x: rnd(), y: rnd() * 0.7, r: 0.5 + rnd() * 1.2, a: 0.4 + rnd() * 0.6 })) : null;
+  }
+
+  // Sizes the canvas to its CSS box at device resolution.
+  resize() {
+    const r = this.canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
+    if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
+    this.scale = w / VIEW_W;
+  }
+
+  snapCamera() { this.cam.snap = true; }
+
+  updateCamera(game, alpha, dt) {
+    const lt = game.player.body.parts.LowerTorso;
+    const p = interp(lt, alpha);
+    const tx = p.x;
+    let ty = p.y - 0.99 + CAMERA_OFFSET_Y;
+    // Frame the landing zone too: lower the view until the zone's surface is in it, as long as
+    // the player's head stays on screen (on a 4 m drop the zone would otherwise be out of sight).
+    const z = game.objective.finish;
+    ty = Math.max(Math.min(ty, z.y - 0.35 + VIEW_H / 2), p.y - 0.99 + 2.4 - VIEW_H / 2);
+    const b = game.level.bounds;
+    const clampX = x => Math.max(b.minX + VIEW_W / 2, Math.min(b.maxX - VIEW_W / 2, x));
+    // don't follow a fall into a pit all the way down: stop with the pit's bottom in view
+    const clampY = y => Math.max(game.level.killY + VIEW_H / 2 - 1.2, y);
+    if (this.cam.snap) { this.cam.x = clampX(tx); this.cam.y = clampY(ty); this.cam.snap = false; return; }
+    const kx = 1 - Math.exp(-dt / CAMERA_SMOOTH_X), ky = 1 - Math.exp(-dt / CAMERA_SMOOTH_Y);
+    this.cam.x = clampX(this.cam.x + (tx - this.cam.x) * kx);
+    this.cam.y = clampY(this.cam.y + (ty - this.cam.y) * ky);
+  }
+
+  // world -> canvas pixels
+  sx(x) { return (x - this.cam.x) * this.scale + this.canvas.width / 2; }
+  sy(y) { return this.canvas.height / 2 - (y - this.cam.y) * this.scale; }
+
+  draw(game, alpha, dt) {
+    this.resize();
+    this.setTheme(game.level.theme);
+    this.updateCamera(game, alpha, dt);
+    const { ctx, canvas, theme } = this;
+    const W = canvas.width, H = canvas.height, s = this.scale;
+
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, theme.sky[0]);
+    sky.addColorStop(1, theme.sky[1]);
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+    this.drawParallax(W, H, s);
+
+    ctx.save();
+    // world transform: meters, y up
+    ctx.setTransform(s, 0, 0, -s, W / 2 - this.cam.x * s, H / 2 + this.cam.y * s);
+    this.drawPits(game);
+    this.drawZoneBack(game);
+    this.drawLevel(game);
+    this.drawZone(game);
+    for (const c of game.crates) if (c.isActive()) this.drawCrate(c, alpha);
+    this.drawPlayer(game.player, alpha);
+    if (this.debug) this.drawColliders(game);
+    ctx.restore();
+  }
+
+  drawParallax(W, H, s) {
+    const { ctx } = this;
+    const P = this.theme.parallax;
+    const ox = this.cam.x * P.factor, oy = this.cam.y * P.factor;
+    const horizon = H / 2 + (oy + P.horizon) * s; // the layer's base line moves less than the world
+    const px = x => (x - ox) * s + W / 2 - 10 * s;
+    const disc = P.sun || P.moon;
+    if (this.starsky) {
+      for (const st of this.starsky) { ctx.fillStyle = `rgba(255, 255, 255, ${st.a})`; ctx.fillRect(st.x * W, st.y * H, st.r, st.r); }
+    }
+    if (disc) {
+      ctx.fillStyle = disc.color;
+      ctx.globalAlpha = 0.25;
+      ctx.beginPath(); ctx.arc(disc.x * W, disc.y * H, disc.r * W * 1.8, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.beginPath(); ctx.arc(disc.x * W, disc.y * H, disc.r * W, 0, Math.PI * 2); ctx.fill();
+    }
+    this.drawLayer(P.far, this.layers.far, px, horizon, s, W, H, true);
+    if (P.water) {
+      ctx.fillStyle = P.water.color;
+      ctx.fillRect(0, horizon, W, H - horizon);
+      ctx.fillStyle = P.water.shine;
+      for (let i = 0; i < 14; i++) {
+        const y = horizon + (i * i * 0.04 + 0.1) * s, w = (1.5 + (i % 4)) * s;
+        ctx.fillRect(((i * 7.3 - ox * 0.5) % 24 + 24) % 24 * s - w, y, w, 0.04 * s);
+      }
+    }
+    this.drawLayer(P.near, this.layers.near, px, horizon, s, W, H, false);
+  }
+
+  drawLayer(L, items, px, horizon, s, W, H, far) {
+    if (!L) return;
+    const { ctx } = this;
+    ctx.fillStyle = L.color;
+    ctx.strokeStyle = L.color;
+    if (L.shape === 'hills') {
+      ctx.beginPath();
+      ctx.moveTo(0, H);
+      for (const h of items) {
+        ctx.moveTo(px(h.x), horizon);
+        ctx.ellipse(px(h.x + h.w / 2), horizon, (h.w / 2) * s, h.h * s, 0, Math.PI, 0);
+      }
+      ctx.fill();
+    } else if (L.shape === 'blocks') {
+      for (const b of items) {
+        const x = px(b.x + 3), w = b.w * s, h = b.h * s, top = horizon - h + 0.6 * s;
+        ctx.fillRect(x, top, w, h);
+        if (L.tanks && b.lit) { // a water tank on legs
+          ctx.fillRect(x + w * 0.3, top - 0.5 * s, 0.45 * s, 0.35 * s);
+          ctx.fillRect(x + w * 0.33, top - 0.15 * s, 0.05 * s, 0.15 * s);
+          ctx.fillRect(x + w * 0.3 + 0.36 * s, top - 0.15 * s, 0.05 * s, 0.15 * s);
+        }
+        if (b.lit && L.lights) {
+          ctx.fillStyle = L.lights;
+          let n = Math.floor(b.x * 97);
+          for (let wy = 0.4; wy < b.h - 0.3; wy += 0.6) for (let wx = 0.2; wx < b.w - 0.25; wx += 0.45) {
+            n = (n * 1103515245 + 12345) % 2147483648; // a fixed pattern of dark windows
+            if (L.dark && n / 2147483648 < L.dark) continue;
+            ctx.fillRect(x + wx * s, top + wy * s, 0.18 * s, 0.25 * s);
+          }
+          ctx.fillStyle = L.color;
+        }
+      }
+    } else if (L.shape === 'cranes') {
+      s *= L.scale ?? 1;
+      ctx.lineWidth = Math.max(1, 0.08 * s);
+      for (const c of items) {
+        const x = px(c.x + 2), top = horizon - c.h * s;
+        ctx.fillRect(x - 0.12 * s, top, 0.24 * s, c.h * s + s);           // tower
+        ctx.fillRect(x - 3.2 * s, top, 7.5 * s, 0.16 * s);                 // jib and counter-jib
+        ctx.fillRect(x + 0.12 * s, top - 0.9 * s, 0.08 * s, 0.9 * s);      // top mast
+        ctx.beginPath();
+        ctx.moveTo(x + 0.16 * s, top - 0.9 * s); ctx.lineTo(x + 4.2 * s, top);
+        ctx.moveTo(x + 0.16 * s, top - 0.9 * s); ctx.lineTo(x - 3.1 * s, top);
+        ctx.moveTo(x + 3 * s, top); ctx.lineTo(x + 3 * s, top + 2.2 * s); // hook line
+        ctx.stroke();
+        ctx.fillRect(x - 3.2 * s, top + 0.16 * s, 0.9 * s, 0.45 * s);      // counterweight
+      }
+    } else if (L.shape === 'masts') {
+      s *= L.scale ?? 1;
+      ctx.lineWidth = Math.max(1, 0.05 * s);
+      for (const m of items) {
+        const x = px(m.x + 1), w = (2.6 + m.w) * s, y = horizon + 0.15 * s;
+        ctx.beginPath();
+        ctx.moveTo(x, y - 0.45 * s); ctx.lineTo(x + w, y - 0.45 * s); ctx.lineTo(x + w - 0.4 * s, y); ctx.lineTo(x + 0.3 * s, y);
+        ctx.fill();
+        ctx.fillRect(x + w * 0.55, y - 0.9 * s, w * 0.25, 0.45 * s);      // cabin
+        ctx.fillRect(x + w * 0.3, y - (2.2 + m.h) * s, 0.06 * s, (1.8 + m.h) * s);
+        ctx.beginPath(); ctx.moveTo(x + w * 0.3, y - (2.2 + m.h) * s); ctx.lineTo(x + 0.1 * s, y - 0.45 * s);
+        ctx.moveTo(x + w * 0.3, y - (2.2 + m.h) * s); ctx.lineTo(x + w * 0.9, y - 0.45 * s); ctx.stroke();
+      }
+    }
+    if (far) { ctx.fillStyle = L.color; ctx.fillRect(0, horizon, W, H - horizon); }
+  }
+
+  // The dark below the ground, which shows through any gap in the terrain (pits).
+  drawPits(game) {
+    const { ctx, theme } = this;
+    const b = game.level.bounds, k = game.level.killY;
+    const g = ctx.createLinearGradient(0, 0, 0, k);
+    g.addColorStop(0, theme.pit + '00');
+    g.addColorStop(0.35, theme.pit + 'cc');
+    g.addColorStop(1, theme.pit);
+    ctx.fillStyle = g;
+    ctx.fillRect(b.minX - 30, k, b.maxX - b.minX + 60, -k);
+    ctx.fillStyle = theme.pit;
+    ctx.fillRect(b.minX - 30, k - 40, b.maxX - b.minX + 60, 40);
+    if (theme.water) {
+      const t = performance.now() / 1000, sea = k + 2.5; // the sea surface, in view from the piers
+      ctx.fillStyle = '#2c3f6e';
+      ctx.fillRect(b.minX - 30, k - 40, b.maxX - b.minX + 60, sea - k + 40);
+      ctx.fillStyle = 'rgba(255, 170, 110, 0.5)';
+      for (let x = b.minX - 2; x < b.maxX + 2; x += 0.9) ctx.fillRect(x + Math.sin(t * 1.5 + x) * 0.15, sea - 0.04, 0.45, 0.05);
+    }
+  }
+
+  drawLevel(game) {
+    const { ctx, theme } = this;
+    const level = game.level, b = level.bounds;
+    for (const t of level.terrain) {
+      if (t.kind === 'ground') { this.drawGround(t, b); continue; }
+      const st = theme.solids[t.kind] || theme.solids.box;
+      if (t.points) {
+        ctx.fillStyle = st.fill;
+        ctx.beginPath();
+        t.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = st.edge;
+        ctx.lineWidth = 0.06;
+        ctx.stroke();
+        // planks across a ramp: short lines down from the top surface
+        ctx.lineWidth = 0.035;
+        const xs = t.points.map(p => p[0]);
+        for (let x = Math.min(...xs) + 0.35; x < Math.max(...xs) - 0.1; x += 0.35) {
+          const y = surfaceY({ terrain: [t] }, x);
+          if (y === null) continue;
+          ctx.beginPath(); ctx.moveTo(x, y - 0.02); ctx.lineTo(x, y - 0.22); ctx.stroke();
+        }
+        continue;
+      }
+      this.drawBox(t, st);
+    }
+    // boundary fences
+    ctx.fillStyle = theme.fence;
+    for (const x of [b.minX, b.maxX]) {
+      const y0 = surfaceY(level, x === b.minX ? x + 0.05 : x - 0.05) ?? 0;
+      ctx.fillRect(x - (x === b.minX ? 0.3 : 0), y0 - 0.1, 0.3, 3.2);
+      for (let y = 0.4; y < 3; y += 0.7) ctx.fillRect(x - (x === b.minX ? 0.5 : -0.0), y0 + y, 0.5, 0.08);
+    }
+  }
+
+  // Ground: filled down out of view, so gaps between ground pieces read as pits. Pieces that
+  // reach a boundary carry on past it.
+  drawGround(t, b) {
+    const { ctx, theme } = this;
+    const x0 = t.x <= b.minX + 1e-6 ? t.x - 30 : t.x, x1 = t.x + t.w >= b.maxX - 1e-6 ? t.x + t.w + 30 : t.x + t.w;
+    const top = t.y + t.h;
+    ctx.fillStyle = theme.ground.fill;
+    ctx.fillRect(x0, top - 60, x1 - x0, 60);
+    ctx.fillStyle = theme.ground.top;
+    ctx.fillRect(x0, top - theme.ground.topH, x1 - x0, theme.ground.topH);
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)'; // shaded pit walls
+    if (x0 === t.x) ctx.fillRect(t.x, top - 60, 0.12, 60 - theme.ground.topH);
+    if (x1 === t.x + t.w) ctx.fillRect(x1 - 0.12, top - 60, 0.12, 60 - theme.ground.topH);
+  }
+
+  drawBox(s, st) {
+    const { ctx } = this;
+    ctx.fillStyle = st.fill;
+    ctx.fillRect(s.x, s.y, s.w, s.h);
+    ctx.strokeStyle = st.edge;
+    ctx.lineWidth = 0.06;
+    ctx.strokeRect(s.x + 0.03, s.y + 0.03, s.w - 0.06, s.h - 0.06);
+    ctx.fillStyle = st.edge;
+    if (st.pattern !== 'girder') ctx.fillRect(s.x, s.y + s.h - 0.1, s.w, 0.1);
+    switch (st.pattern) {
+      case 'planks':
+        for (let x = s.x + 0.6; x < s.x + s.w - 0.2; x += 0.6) ctx.fillRect(x, s.y + 0.05, 0.04, s.h - 0.15);
+        break;
+      case 'courses':
+        for (let y = 0.6; y < s.h - 0.2; y += 0.6) ctx.fillRect(s.x + 0.1, s.y + y, s.w - 0.2, 0.04);
+        break;
+      case 'bricks':
+        for (let y = 0.25, row = 0; y < s.h - 0.12; y += 0.25, row++) {
+          ctx.fillRect(s.x + 0.05, s.y + y, s.w - 0.1, 0.03);
+          for (let x = s.x + (row % 2 ? 0.25 : 0.5); x < s.x + s.w - 0.1; x += 0.5) ctx.fillRect(x, s.y + y - 0.22, 0.03, 0.22);
+        }
+        break;
+      case 'slats':
+        for (let y = 0.15; y < s.h - 0.15; y += 0.12) ctx.fillRect(s.x + 0.12, s.y + y, s.w - 0.24, 0.035);
+        break;
+      case 'ribs':
+        for (let x = s.x + 0.2; x < s.x + s.w - 0.1; x += 0.22) ctx.fillRect(x, s.y + 0.06, 0.06, s.h - 0.16);
+        break;
+      case 'girder': {
+        ctx.fillRect(s.x, s.y + s.h - 0.1, s.w, 0.1);
+        ctx.fillRect(s.x, s.y, s.w, 0.1);
+        ctx.lineWidth = 0.05;
+        ctx.beginPath();
+        const step = Math.max(0.3, s.h - 0.2);
+        for (let x = s.x + 0.05, up = true; x < s.x + s.w - 0.05; x += step, up = !up) {
+          const x2 = Math.min(s.x + s.w - 0.05, x + step);
+          ctx.moveTo(x, up ? s.y + 0.1 : s.y + s.h - 0.1); ctx.lineTo(x2, up ? s.y + s.h - 0.1 : s.y + 0.1);
+        }
+        ctx.stroke();
+        break;
+      }
+      default:
+    }
+  }
+
+  // The zone's fill sits behind the terrain, so on a slope only the part above the surface shows.
+  drawZoneBack(game) {
+    const { ctx } = this;
+    const z = game.objective.finish;
+    ctx.fillStyle = COMMON.zone;
+    ctx.fillRect(z.x, z.y, z.w, z.h);
+  }
+
+  drawZone(game) {
+    const { ctx } = this;
+    const z = game.objective.finish, level = game.level;
+    const t = performance.now() / 1000;
+    const top = z.y + z.h;
+    ctx.strokeStyle = COMMON.zoneEdge;
+    ctx.lineWidth = 0.05;
+    ctx.setLineDash([0.18, 0.12]);
+    ctx.lineDashOffset = -t * 0.3;
+    ctx.beginPath();
+    ctx.moveTo(z.x, surfaceY(level, z.x + 0.01, top) ?? z.y); ctx.lineTo(z.x, top); ctx.lineTo(z.x + z.w, top);
+    ctx.lineTo(z.x + z.w, surfaceY(level, z.x + z.w - 0.01, top) ?? z.y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    // a bright line along the landing surface inside the zone
+    ctx.lineWidth = 0.07;
+    ctx.beginPath();
+    for (let x = z.x, i = 0; x <= z.x + z.w + 1e-6; x += z.w / 24, i++) {
+      const y = (surfaceY(level, Math.min(x, z.x + z.w - 0.01), top) ?? z.y) + 0.015;
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+    // flag at the far end of the zone
+    const fx = z.x + z.w - 0.15, fy = surfaceY(level, fx, top) ?? z.y;
+    ctx.fillStyle = COMMON.flagPole;
+    ctx.fillRect(fx, fy, 0.05, 1.3);
+    ctx.fillStyle = COMMON.zoneEdge;
+    ctx.beginPath();
+    const wave = Math.sin(t * 4) * 0.05;
+    ctx.moveTo(fx, fy + 1.3); ctx.lineTo(fx - 0.5, fy + 1.15 + wave); ctx.lineTo(fx, fy + 1.0);
+    ctx.fill();
+    // spawn mark
+    const sp = game.objective.spawn;
+    ctx.strokeStyle = COMMON.spawn;
+    ctx.lineWidth = 0.04;
+    ctx.beginPath();
+    ctx.moveTo(sp.x - 0.25, sp.y + 0.02); ctx.lineTo(sp.x + 0.25, sp.y + 0.02);
+    ctx.stroke();
+  }
+
+  drawCrate(body, alpha) {
+    const { ctx } = this;
+    const p = interp(body, alpha), h = body.getUserData().def.size / 2;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.a);
+    ctx.fillStyle = this.theme.crate.fill;
+    ctx.fillRect(-h, -h, 2 * h, 2 * h);
+    ctx.strokeStyle = this.theme.crate.edge;
+    ctx.lineWidth = 0.04;
+    ctx.strokeRect(-h + 0.02, -h + 0.02, 2 * h - 0.04, 2 * h - 0.04);
+    ctx.beginPath();
+    ctx.moveTo(-h + 0.04, -h + 0.04); ctx.lineTo(h - 0.04, h - 0.04);
+    ctx.moveTo(-h + 0.04, h - 0.04); ctx.lineTo(h - 0.04, -h + 0.04);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawPlayer(player, alpha) {
+    const { ctx } = this;
+    const parts = player.body.parts;
+    const f = player.facing;
+    for (const name of DRAW_ORDER) {
+      const body = parts[name];
+      if (!body) continue;
+      const def = body.getUserData().def;
+      const p = interp(body, alpha);
+      const kind = name.replace(/[LR]$/, '');
+      const far = def.side === 'L';
+      const [fill, farFill] = PART_COLORS[kind];
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.a);
+      ctx.fillStyle = far && farFill ? farFill : fill;
+      if (def.circle) {
+        const r = def.circle;
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+        // hair on the back and top of the head, an eye and an ear
+        ctx.fillStyle = COLORS.hair;
+        // from the top-front, over the top, to the back (mirrored when facing left)
+        ctx.beginPath();
+        if (f > 0) ctx.arc(0, 0, r * 1.02, Math.PI / 3, Math.PI * 1.15, false);
+        else ctx.arc(0, 0, r * 1.02, Math.PI * 2 / 3, -Math.PI * 0.15, true);
+        ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#222';
+        ctx.beginPath(); ctx.arc(f * 0.065, 0.02, 0.017, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = COLORS.skinDark;
+        ctx.beginPath(); ctx.arc(-f * 0.01, -0.005, 0.025, 0, Math.PI * 2); ctx.fill();
+      } else {
+        // Drawn a little larger than the collider so neighbouring parts overlap at the joints:
+        // limbs as capsules, torso pieces as blocks with soft corners.
+        const limb = kind === 'Arm' || kind === 'Forearm' || kind === 'Thigh' || kind === 'Calf';
+        const torso = MID.includes(name);
+        const hw = def.hw * (torso ? 1.0 : 1.05), hh = def.hh + (limb ? def.hw * 0.9 : torso ? 0.035 : 0);
+        const r = limb ? hw : torso ? 0.06 : Math.min(hw, hh) * 0.6;
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(-hw, -hh, 2 * hw, 2 * hh, r); else ctx.rect(-hw, -hh, 2 * hw, 2 * hh);
+        ctx.fill();
+        if (kind === 'Foot') { ctx.fillStyle = COLORS.sole; ctx.fillRect(-hw, -hh, 2 * hw, 0.025); }
+        if (name === 'UpperTorso') { ctx.fillStyle = COLORS.hoodieDark; ctx.fillRect(-f * hw * 0.2 - 0.02, -hh + 0.02, 0.04, 2 * hh - 0.04); }
+        if (name === 'LowerTorso') { ctx.fillStyle = '#1b2440'; ctx.fillRect(-hw, hh - 0.04, 2 * hw, 0.04); }
+      }
+      ctx.restore();
+    }
+  }
+
+  drawColliders(game) {
+    const { ctx } = this;
+    ctx.lineWidth = 0.015;
+    for (let b = game.world.getBodyList(); b; b = b.getNext()) {
+      const kind = b.getUserData()?.kind;
+      ctx.strokeStyle = kind === 'part' ? (game.touching[b.getUserData().part] > 0 ? '#ff2bd6' : '#00e5ff') : kind === 'crate' ? '#ffe600' : '#ffffff';
+      for (let fx = b.getFixtureList(); fx; fx = fx.getNext()) {
+        const sh = fx.getShape(), type = sh.getType();
+        ctx.beginPath();
+        if (type === 'circle') {
+          const c = b.getWorldPoint(sh.getCenter());
+          ctx.arc(c.x, c.y, sh.getRadius(), 0, Math.PI * 2);
+          const e = b.getWorldPoint({ x: sh.getRadius(), y: 0 });
+          ctx.moveTo(c.x, c.y); ctx.lineTo(e.x, e.y);
+        } else if (type === 'polygon') {
+          const vs = sh.m_vertices;
+          vs.forEach((v, i) => { const w = b.getWorldPoint(v); i ? ctx.lineTo(w.x, w.y) : ctx.moveTo(w.x, w.y); });
+          ctx.closePath();
+        } else if (type === 'edge') {
+          const a = b.getWorldPoint(sh.m_vertex1), c = b.getWorldPoint(sh.m_vertex2);
+          ctx.moveTo(a.x, a.y); ctx.lineTo(c.x, c.y);
+        }
+        ctx.stroke();
+      }
+    }
+    for (let j = game.world.getJointList(); j; j = j.getNext()) {
+      const a = j.getAnchorA();
+      ctx.fillStyle = '#ff2bd6';
+      ctx.fillRect(a.x - 0.02, a.y - 0.02, 0.04, 0.04);
+    }
+    const z = game.objective.finish;
+    ctx.strokeStyle = '#ff9900';
+    ctx.strokeRect(z.x, z.y, z.w, z.h);
+  }
+}
