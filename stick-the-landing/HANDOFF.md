@@ -1,8 +1,215 @@
-# Stick the Landing: handoff (after Phase 3, release candidate)
+# Stick the Landing: handoff (after Phase 4: shapes)
 
-Phase 1 built the ragdoll and one level; Phase 2 the five-level campaign, stars and the v2 save.
-Phase 3, the last planned phase, made the timing fairer, added the front flip and synthesised
-sound, and prepared the release. Nothing is committed (see "Release status" at the end).
+Phase 1 built the ragdoll and one level; Phase 2 the five-level campaign, stars and the v2 save;
+Phase 3 fairer timing, the front flip and sound (committed, live on `main`). Phase 4 adds the pike
+and the layout as player-chosen shapes, and raises the lives from 3 to 5. Phase 4 is uncommitted on
+branch `claude/stick-the-landing-phase4` (from `main` at 3c02734).
+
+## Phase 4 summary
+
+### Shape model
+A trick in play is a **direction** (`TRICKS`: back / front, set by the objective) times a
+**shape** (`SHAPES`, chosen by the player). Shape fields: `id`, `name`, `pose` (held while the
+button is down), optional `release` (default: the direction's `open`), `spinAdd` (added to the
+take-off spin, clamped to `JUMP_LIMITS.spin`), optional `grade: { back, front }` (tighter fail
+limits), `multiplier`, `unlock` (total stars). The held pose moved from `TRICKS.poses.tuck` to the
+shape; nothing else in the direction changed. Release still goes to `Open` for every shape: no
+release pose was added (see the layout below for why one would not help).
+
+| Shape | Pose (Neck, Chest, Belly, Shoulder, Elbow, Hip, Knee, Ankle) | spinAdd | grade | × | unlock |
+| --- | --- | --- | --- | --- | --- |
+| Tuck | -18, -18, 28, 58, 70, 100, -112, 0 (unchanged) | 0 | default | 1 | 0 |
+| Pike | -12, -12, 20, 65, 5, **105**, **0**, -20 (hips folded, knees straight, hands to the shins) | +10 | back `sloppyUnder: 30` | 1.1 | 5 |
+| Layout | 0, 0, -5, 0, 0, -5, 0, -20 (straight, slight arch, arms by the sides) | +30 (spin 75 = the cap) | default | 1.25 | 10 |
+
+The refactor was done first with only the tuck: the solver output was identical on every level
+and all 44 tests passed before the pike and layout were added. The tuck table still holds (the
+test pins all 27 objectives to within 1 tick).
+
+### Windows per shape (holds in ticks; widest window; P = Perfect run)
+
+Targets: pike 10+ ticks with 4+ Perfect, layout 8+ with 3+, on every single.
+
+| Objective | Tuck (pinned) | Pike | Layout |
+| --- | --- | --- | --- |
+| yard Flat ground | 57-69 P62-67 | 55-65 P59-64 | 47-84 P65-81 |
+| yard Up on the box | 62-73 P67-71 | 59-70 P64-69 | **74-80, no Perfect** |
+| yard Off the platform | 49-60 P53-58 | 45-56 P49-54 | 1-34 P1-23 |
+| rooftops Warm-up | 57-69 P62-67 | 55-65 P59-64 | 47-84 P65-81 |
+| rooftops First front flip | 55-68 P60-66 | 49-63 P54-61 | 32-93 P53-93 |
+| rooftops Onto the air-con | 63-75 P68-73 | 60-71 P64-70 | **73-83, no Perfect** |
+| rooftops Across the alley | 59-70 P63-68 | 56-66 P60-64 | 52-87 P70-82 |
+| rooftops Down a floor | 50-61 P54-59 | 47-58 P51-56 | 1-44 P1-36 |
+| site Onto the blocks | 59-70 P64-69 | 57-68 P61-66 | 68-84 P78-84 |
+| site Land on the ramp | 60-71 P64-69 | 57-67 P60-65 | 58-91 P72-84 |
+| site Over the trench | 59-70 P63-68 | 56-66 P60-64 | 52-87 P70-82 |
+| site Front off the scaffold | 43-54 P48-53 | 35-47 P40-46 | **none** (over-rotates) |
+| site Off the scaffold | 48-59 P52-57 | 45-56 P48-53 | **1-23, no Perfect** |
+| site Stick the girder | 54-65 P58-63 | 51-61 P54-59 | 1-64 P37-59 |
+| harbour Mind the gap | 57-69 P62-67 | 55-65 P59-64 | 47-84 P65-81 |
+| harbour Container top | 60-71 P65-70 | 58-68 P61-66 | 68-84 P79-84 |
+| harbour Front flip the water | 55-68 P60-66 | 49-63 P54-61 | 32-93 P53-93 |
+| harbour Down the slip | 56-68 P61-66 | 53-64 P57-62 | 33-82 P55-76 |
+| harbour The last bollard | 57-69 P62-67 | 55-65 P59-64 | 53-84 P65-81 |
+| night Roof to roof | 57-69 P62-67 | 55-65 P59-64 | 47-84 P65-81 |
+| night Up to the sign | 58-69 P63-67 | 56-66 P60-64 | 63-85 P75-85 |
+| night Pitched roof | 56-69 P61-66 | 53-65 P57-63 | 37-82 P55-78 |
+| night Front flip the gap | 49-62 P54-60 | 42-56 P47-54 | 1-49 P1-42 |
+
+**Pike meets its targets on all 23 singles** (10-15 ticks, 5-8 Perfect). **The layout meets its
+targets on 19 of 23 and misses 4** (bold). Per the brief's "if blocked" rule these are reported,
+not forced; see "Layout: the open problem" below.
+
+**Shape versus the required doubles** (`minRotation` 700):
+
+| Double | Tuck | Pike | Layout |
+| --- | --- | --- | --- |
+| harbour Double off the stack | 94-102 | 98-106 P102-106 | no |
+| night Tower double | 94-103 | 98-107 P101-107 | no |
+| night Double to the ledge | 94-103 | 98-107 P101-107 | no |
+| night Flat-ground double | 84-91 | no | no |
+
+No shape doubles on flat ground with the default jump (tested: tuck, pike and layout all top out
+under 600°: measured flat maxima 484°, 477° and 399°).
+
+### Grade limits per shape
+Measured as in Phase 3 (section 2): grade limits widened in memory, every second hold from 1 to
+110 × 12 stand times on 8 backflip and 4 front-flip objectives, touchdowns binned by |offset| in
+3° bins. A limit keeps every bin inside it at 90 %+ survival.
+- **Pike back under:** 27-30° 41/41, **30-33° 26/31 (84 %)** → `sloppyUnder: 30` (default 33).
+  Pike back over 24-27° 96 %; front over 18-21° 90 %, 21-24° 80 % (the direction's 21 holds);
+  front under 30-33° 96 %.
+- **Layout:** back over 24-27° 99 %, back under 33-36° 100 %, front over 18-21° 96 %, front under
+  100 % to 45°. The defaults hold; no override.
+- The tuck was re-binned by the same script: back over 24-27° 100 %, front over 18-21° 95 %. Its
+  back under 30-33° came out 88 % on this sample (Phase 3: 90 %+); it was left alone, as the brief
+  forbids changing the tuck.
+
+### Multipliers and why
+Points = trick score × grade multiplier × shape multiplier. Rule from the brief: a Perfect layout
+must never be worth more than the step from Good to Perfect on a tuck. Read as an amount: Perfect
+layout − Perfect tuck = 2(m − 1) ≤ 2 − 1.5 = 0.5, so **m ≤ 1.25**. (The brief's starting ×1.3 and
+×1.6 both break it.)
+- **Layout 1.25**, the cap. It cannot land 4 of 23 singles or any double and cannot be corrected
+  in the air, so choosing it is a bet on the objective. Where its spin fits, though, its windows
+  are wider than the tuck's (the timing barely matters), so it is not harder there.
+- **Pike 1.1.** Its windows match the tuck's within a tick or two. It is a little less forgiving
+  under-rotated (30° not 33°) and cannot do the flat-ground double, so it gets a small bonus.
+- Stars are unchanged. Bonus points make them easier for a pike or layout player.
+
+### Layout: the open problem
+- **Why it misses.** A straight body spins at almost the same rate as the `Open` pose. Holding adds
+  only about 1.5° per tick backwards and 0.3-0.6° forwards; the tuck adds 4.5°. So the flip is set
+  by the take-off and the air time, not by the player.
+- **Where it fails.** With the most spin JUMP_LIMITS allow (75), the layout is still short on
+  short-flight step-ups (box, air-con). It is already over on the long-flight scaffold drops.
+  Less spin fixes the drops and breaks the step-ups, so no single `spinAdd` fits all four.
+- **Release poses tried:** arms overhead and arched (no better: 1.3°/tick) and arms on the chest.
+  No straight pose spins much slower than `Open`, so no release pose can give a straight body the
+  tuck's control.
+- **Options (none applied):**
+  1. Accept it as a take-off trick and say so in the HUD (e.g. mark objectives where it cannot
+     land).
+  2. A "snap" release (let go into a pike to spin faster). Holding would then mean less spin, the
+     opposite of the other shapes.
+  3. Per-objective shape rules, which are part of Phase 5's "shape-required objectives".
+  4. A wider spin range for the layout alone (changes JUMP_LIMITS: not allowed in Phase 4).
+
+### Unlocks and settings
+- Unlocks come from the stars already saved (`totalStars`, `shapeUnlocked`, `unlockedShapes`,
+  `newUnlocks` in `save.js`): pike at 5, layout at 10. A save that already has them gets them at
+  once (and no notice).
+- The "New trick unlocked" line shows on the level-complete screen when a result crosses a
+  threshold, once per shape.
+- Settings key `stick-the-landing.settings` gains two sanitized fields:
+  - `shape`: the last chosen shape, any known id; an unknown one becomes `tuck`, and a locked one
+    plays as tuck.
+  - `seenUnlocks`: known ids only, deduplicated, in `SHAPE_ORDER` order.
+- The progress save is still v2 and byte-identical. A test checks it, and a browser run with a
+  Phase 3 save showed the same string before and after play.
+
+### Controls
+- `Q` / `E` cycle through the open shapes; `1` `2` `3` pick one.
+- The Tuck · Pike · Layout chip sits under the score and lives. Its buttons are ignored by the flip
+  input (`isUiTarget`, now pure and tested), so a tap on it never flips.
+- Changes are allowed only while standing at a spawn (`Game.canChangeShape`); mid-flip the chip
+  dims and ignores input. A change plays the menu move (key) or select (tap) sound.
+- The cue reads "Pike backflip" and the like. The popup reads "Perfect! / Layout backflip ×2
+  ×1.25 / 1,007 → +2,518". The level-complete list names the trick.
+- Lives: `LIVES` 3 → 5 (`config.js`, the HUD placeholder).
+
+### Tests and checks (Phase 4)
+- `node --test tests/music/*.test.mjs`: **798 tests, 798 pass** after removing three stray probe
+  files I had written to the repo root (the first run: 797/798; the offline manifest test saw
+  them). Up from 790: the game file has 52 tests (44 + 8 new). The final full run took 69 s; the game
+  file alone takes 53 s (52 tests), under 90 s, so no split is needed.
+- New tests:
+  - shape data and pose validity (the tuck is exactly Phase 3's)
+  - the points formula
+  - pike and layout windows: targets on paper, edges ±1 tick re-run, a Perfect at each middle
+    with the shape multiplier, the layout's four misses pinned, the double table
+  - no flat-ground double for any shape
+  - unlock thresholds and the one-time notice rule
+  - settings sanitizing, with progress byte-identical
+  - input: the shape keys, a chip press never holding the button, Input on a stand-in target
+  - shape changes only at a spawn, kept across a restart and the next objective
+- Updated tests: lives (5), settings defaults (+2 fields), trick poses, the pinned tuck table (+4
+  front flips).
+- **Browser** (headless Chromium, `127.0.0.1`), all run:
+  - From a fresh save: locked chip; the keys and taps refused. The whole of levels 1-4 by keyboard:
+    rooftops crossed 5 stars (the pike notice), harbour crossed 10 (the layout notice). A yard
+    replay showed no notice. `seenUnlocks` saved, and the shape survived a reload.
+  - A Phase 3 save with 11 stars: all shapes open at once, no notice, progress byte-identical.
+    Each shape both ways (yard flat, rooftops front flip) landed Perfect with the right popup and
+    multiplier. Mid-air key and chip changes were refused. 60 fps by rAF count.
+  - iPhone 13 emulation (touch): tapping the chip changed the shape and never crouched; a locked
+    tap did nothing; a 120 ms finger press on the chip did not flip, on the canvas it did.
+  - No console errors or warnings in any run.
+- **Not tested:** real phones and desktop Firefox/Safari, and the feel by a person (see
+  `TESTING.md` section 8).
+- Screenshots (not in the repo): each shape mid-air, the cue, the chip locked / open / busy, the
+  unlock notice, the popups, and phone landscape and portrait.
+
+### Feel, honestly (from the numbers and scripted play)
+- **Pike:** plays like the tuck with a slightly different rhythm (about 2 ticks earlier) and a
+  different look. It is a fair, low-risk ×1.1.
+- **Layout:** relaxed where it works, since almost any hold lands. Where it fails, nothing the
+  player does helps. So it is worth choosing on roughly 19 objectives for ×1.25, and a trap on the
+  rest. That is a knowledge check, not a skill check. Option 1 or 3 above would make it honest to
+  the player.
+
+### Known issues (Phase 4)
+- The layout misses its targets on 4 singles (above).
+- The chip is in the top-left on every screen size. On a small portrait phone it reaches toward the
+  objective box but does not overlap it (checked in iPhone 13 emulation).
+- A shape saved in the settings but locked (e.g. the progress save was cleared) plays as tuck. The
+  settings still remember it, so it comes back once unlocked.
+
+### What Phase 5 needs
+- **Trampolines / moving platforms:**
+  - a new terrain kind in `levels.js` and bodies in `physics.js` (kinematic for platforms)
+  - the solver's fresh-world assumption breaks with moving parts: attempts must start at a fixed
+    phase, and `game.js` reset logic must restore platform phase
+  - a trampoline changes the take-off, so `jumpParams` and the JUMP_LIMITS checks in the tests need
+    a launch source.
+- **Low gravity:**
+  - gravity is global in `physics.js` (`createWorld`) and assumed by the tuned spin numbers
+  - per-level gravity means re-solving every window, and maybe per-level `spinAdd` scaling.
+- **Shape-required objectives:**
+  - add `shape: 'pike'` (or a list) to objectives
+  - `Game.setShape` / `canChangeShape` and `main.js chooseShape` must force or restrict it
+  - the HUD cue and chip must show it
+  - the `short` / `outside` style message for the wrong shape
+  - the tests' window tables need per-objective shape entries.
+  - This is the natural home for the layout (option 3).
+- **A second world:**
+  - `LEVELS` is one flat list, and stars, unlocks and level select assume one sequence
+  - `totalStars` (shape unlocks) and `isUnlocked` would need a world index
+  - the save stays v2 if world levels keep unique ids.
+
+---
+
+# Phase 3 record
 
 ```
 stick-the-landing/
@@ -385,45 +592,34 @@ vendored, was removed (402,646 → 402,610 bytes). License: `vendor/planck-LICEN
 
 ## Release status
 
-Nothing has been committed or pushed. No zips, release or deploy were made. All three phases are
-uncommitted on branch `claude/nice-pasteur-ft6e3g`, so the commit holds the whole game.
+Phases 1-3 are committed (3c02734) and live on `main`. **Phase 4 is uncommitted** on
+`claude/stick-the-landing-phase4`: nothing committed, pushed or merged; no zips, release or deploy.
 
-**Added:**
-- `stick-the-landing/index.html`, `README.md`, `HANDOFF.md`, `TESTING.md`, `css/style.css`
-- `stick-the-landing/js/`: `audio.js`, `config.js`, `game.js`, `hud.js`, `input.js`, `levels.js`,
-  `main.js`, `physics.js`, `player.js`, `ragdoll.js`, `render.js`, `save.js`, `scoring.js`,
-  `settings.js`, `themes.js`, `tuning.js`
-- `stick-the-landing/tools/solve.mjs`
-- `stick-the-landing/vendor/planck.mjs`, `vendor/planck-LICENSE.txt`
-- `play/public/banners/stick-the-landing.svg`
+**Phase 4 changed (no files added or removed, so `offline-files.json` is unchanged):**
+- `stick-the-landing/`:
+  - `index.html`, `css/style.css`, `README.md`, `HANDOFF.md`, `TESTING.md`
+  - `js/`: `config.js`, `game.js`, `hud.js`, `input.js`, `main.js`, `player.js`, `save.js`,
+    `scoring.js`, `settings.js`, `tuning.js`
+  - `tools/solve.mjs`
 - `tests/music/stick-the-landing.test.mjs`
-
-**Modified:**
-- `play/public/games.json`: one entry.
-- `pages.html`: one link.
-- `offline-files.json`: regenerated; it adds the banner and the 22 game files, 990 URLs in all.
+- `play/public/games.json`, `pages.html`: the description line ("hold to spin in a tuck, pike or
+  layout").
 
 **Proposed commit message:**
 
 ```
-Add Stick the Landing: a one-button ragdoll flip game
+Stick the Landing: pike and layout shapes, five lives
 
-A physics ragdoll (planck.js 1.5.1, vendored) backflips and front flips
-through a five-level campaign: hold to tuck and spin, let go to open up,
-land on your feet in the zone. Original content throughout.
+The player now chooses the shape held in the air: tuck (unchanged),
+pike (unlocks at 5 stars, x1.1) or layout (10 stars, x1.25). Shapes are
+data (SHAPES in tuning.js) built from the same motors and take-off.
 
-- Five themed levels with pits, slopes and required doubles; 1-3 stars
-  per level derived from a solver (tools/solve.mjs); per-level v2 save
-  with migration from the first save format
-- Timing windows of 12+ ticks for singles (5+ Perfect) and 8+ for doubles;
-  landing limits set where 90% of touchdowns stay up
-- Tricks as data: a front flip objective in levels 2-5
-- Synthesised WebAudio sound (no files), started on the first gesture,
-  silent when paused or hidden; on/off and volume saved separately
-- Keyboard, mouse and touch; works in portrait and landscape
-- Site listing, banner and offline file list
-- 44 tests (tests/music/stick-the-landing.test.mjs); manual device
-  checklist in stick-the-landing/TESTING.md
+- Q/E or 1-3, or a HUD chip (never starts a flip), only at a spawn;
+  the choice and seen unlock notices live in the sanitized settings key
+- Unlocks derived from saved stars; progress save unchanged (v2)
+- Trick names, multipliers in the popup, tricks in the results list
+- Pike back landings fail past 30 deg under (measured, 90% rule)
+- Solver takes --shape; tests pin pike and layout windows
+- Lives 3 -> 5
+- Known: the layout misses its timing targets on 4 objectives
 ```
-
-(When you commit, add your usual trailers.)

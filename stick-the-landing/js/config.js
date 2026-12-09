@@ -21,7 +21,7 @@ export const VELOCITY_ITERATIONS = 10;
 export const POSITION_ITERATIONS = 8;
 
 export const GRAVITY = -9.81;
-export const LIVES = 3;
+export const LIVES = 5;               // Phase 4: was 3
 
 // Camera: the default frame is about 11.8 x 6.6 m (16:9) with the player 1.94 m below its centre.
 export const VIEW_W = 11.8;

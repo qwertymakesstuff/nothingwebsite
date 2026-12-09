@@ -55,6 +55,10 @@ export const POSES = {
   // Phase 3: less compact than Phase 1's tuck (hip 110 / knee -125), so each tick of holding adds
   // less rotation (about 4.5° instead of 7°) and the timing windows are wider.
   Tuck:   { strength: 1, angles: { Neck: -18, Chest: -18, Belly: 28, Shoulder: 58, Elbow: 70, Wrist: 0, Hip: 100, Knee: -112, Ankle: 0 } },
+  // Phase 4 shapes. Pike: hips folded, legs straight, hands at the shins. Layout: body straight,
+  // a slight arch, arms by the sides.
+  Pike:   { strength: 1, angles: { Neck: -12, Chest: -12, Belly: 20, Shoulder: 65, Elbow: 5, Wrist: 0, Hip: 105, Knee: 0, Ankle: -20 } },
+  Layout: { strength: 1, angles: { Neck: 0, Chest: 0, Belly: -5, Shoulder: 0, Elbow: 0, Wrist: 0, Hip: -5, Knee: 0, Ankle: -20 } },
   Open:   { strength: 1, angles: { Neck: 0, Chest: 5, Belly: 0, Shoulder: 165, Elbow: 5, Wrist: 0, Hip: 12, Knee: -12, Ankle: 5 } },
   Land:   { strength: 1.6, speed: 0.8, angles: { Neck: 5, Chest: -5, Belly: 15, Shoulder: 80, Elbow: 15, Wrist: 0, Hip: 45, Knee: -60, Ankle: 22 } },
 };
@@ -77,25 +81,51 @@ export const SPIN_TIME = 0.12;
 export const TUCK_TORQUE = 0;
 
 // ── Tricks ────────────────────────────────────────────────────────────────────
-// A trick is data. Signs are relative to the way the player faces:
+// A trick in play is a direction (TRICKS, set by the objective's `trick` field) times a shape
+// (SHAPES, chosen by the player). Both are data.
+//
+// Directions. Signs are relative to the way the player faces:
 //   spin    +1 = the torso turns backwards (head toward the back): a backflip; -1 = forwards
 //   travel  -1 = the take-off pushes backwards; +1 = forwards
-//   poses   which POSES the jump, the held button (tuck) and the released button (open) use
+//   poses   which POSES the jump and the released button (open) use
 //   jump    default take-off { vy, vx, spin } (vx and spin are magnitudes; the signs give the way)
-//   grade   optional: lower fail limits than GRADE where this trick's landings survive less (the
-//           Sloppy-limit rule below: at least 90 % of touchdowns inside a limit stay up)
-// Both flips use the same tools: joint motors, the take-off velocity change, the spin impulse over
-// SPIN_TIME and (if TUCK_TORQUE > 0) the tuck torque. Nothing else acts on the body in the air.
+//   grade   optional: lower fail limits than GRADE where this direction's landings survive less
+//           (the Sloppy-limit rule below: at least 90 % of touchdowns inside a limit stay up)
+// Every trick uses the same tools: joint motors, the take-off velocity change, the spin impulse
+// over SPIN_TIME and (if TUCK_TORQUE > 0) the tuck torque. Nothing else acts on the body in the air.
 export const TRICKS = {
   back:  { id: 'back',  name: 'Backflip',   spin: 1,  travel: -1,
-           poses: { jump: 'Jump', tuck: 'Tuck', open: 'Open' }, jump: { vy: JUMP_VY, vx: JUMP_VX, spin: SPIN_IMPULSE } },
+           poses: { jump: 'Jump', open: 'Open' }, jump: { vy: JUMP_VY, vx: JUMP_VX, spin: SPIN_IMPULSE } },
   front: { id: 'front', name: 'Front flip', spin: -1, travel: 1,
-           poses: { jump: 'Jump', tuck: 'Tuck', open: 'Open' }, jump: { vy: JUMP_VY, vx: JUMP_VX, spin: SPIN_IMPULSE },
+           poses: { jump: 'Jump', open: 'Open' }, jump: { vy: JUMP_VY, vx: JUMP_VX, spin: SPIN_IMPULSE },
            // over-rotating a front flip pitches you onto your face: 18-21° survived 56 of 59
            // touchdowns, 21-24° only 26 of 39 (Phase 3), so past 21° is a fail
            grade: { sloppyOver: 21 } },
 };
 export const DEFAULT_TRICK = 'back';
+
+// Shapes: the body held while the button is down.
+//   pose        a key of POSES, held while the button is down
+//   release     optional: the pose when the button is up (default: the direction's `open`)
+//   spinAdd     optional: added to the take-off spin (default or the objective's override), the
+//               sum clamped to JUMP_LIMITS.spin
+//   grade       optional, per direction: { back: { ... }, front: { ... } } fail limits that
+//               replace GRADE / the direction's where this shape's landings survive less
+//   multiplier  on the landing points (points = trick score x grade multiplier x this)
+//   unlock      total stars (over all levels) needed to choose it
+export const SHAPES = {
+  tuck:   { id: 'tuck',   name: 'Tuck',   pose: 'Tuck',   spinAdd: 0,  multiplier: 1,   unlock: 0 },
+  // Pike: slower than the tuck, so +10 spin brings its windows level with the tuck's (12-15 ticks,
+  // 5-8 Perfect). Landing short on a backflip survives less: 30-33° under stayed up 26 of 31 (84 %).
+  pike:   { id: 'pike',   name: 'Pike',   pose: 'Pike',   spinAdd: 10, multiplier: 1.1, unlock: 5,
+            grade: { back: { sloppyUnder: 30 } } },
+  // Layout: straight, so holding barely speeds the spin (about 1.5°/tick backwards, 0.5° forwards,
+  // against the tuck's 4.5°): the flip is set at take-off. +30 is the most JUMP_LIMITS allows (75).
+  // Too little spin for some step-ups and too much for some drops: see HANDOFF.md.
+  layout: { id: 'layout', name: 'Layout', pose: 'Layout', spinAdd: 30, multiplier: 1.25, unlock: 10 },
+};
+export const SHAPE_ORDER = Object.keys(SHAPES);
+export const DEFAULT_SHAPE = 'tuck';
 
 // Per-objective take-off overrides (levels.js `jump: { vy, vx, spin }`) must stay inside these
 // limits. They exist so a level can ask for a longer or higher jump (to clear a pit or reach a

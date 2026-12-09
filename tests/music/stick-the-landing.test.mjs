@@ -10,14 +10,15 @@ const { Game, insideZone } = await load('game.js');
 const { LEVELS, surfaceY, starsFor } = await load('levels.js');
 const { THEMES } = await load('themes.js');
 const { trickScore, landingOffset, gradeLanding, gradeLimits, multiplier, landingPoints } = await load('scoring.js');
-const { GRADE, MULTIPLIER, JUMP_LIMITS, JUMP_VX, JUMP_VY, SPIN_IMPULSE, LIMP_TIME, TRICKS, DEFAULT_TRICK } = await load('tuning.js');
+const { GRADE, MULTIPLIER, JUMP_LIMITS, JUMP_VX, JUMP_VY, SPIN_IMPULSE, LIMP_TIME, TRICKS, DEFAULT_TRICK, SHAPES, SHAPE_ORDER, DEFAULT_SHAPE, POSES } = await load('tuning.js');
 const { PARTS, JOINTS } = await load('ragdoll.js');
-const { jumpParams, trickFor } = await load('player.js');
-const { memoryStorage, loadProgress, recordResult, isUnlocked, levelStars, levelBest, emptyProgress } = await load('save.js');
-const { BEST_KEY, SAVE_KEY, SETTINGS_KEY, SLUG, TICK } = await load('config.js');
+const { jumpParams, trickFor, shapeFor, trickName } = await load('player.js');
+const { memoryStorage, loadProgress, recordResult, isUnlocked, levelStars, levelBest, emptyProgress, totalStars, shapeUnlocked, unlockedShapes, newUnlocks } = await load('save.js');
+const { Input, isUiTarget, shapeKey, UI_SELECTOR } = await load('input.js');
+const { BEST_KEY, SAVE_KEY, SETTINGS_KEY, SLUG, TICK, LIVES } = await load('config.js');
 const { defaultSettings, sanitizeSettings, loadSettings, saveSettings } = await load('settings.js');
 const { createAudio } = await load('audio.js');
-const { solveLevel } = await import(new URL('../../stick-the-landing/tools/solve.mjs', import.meta.url));
+const { solveLevel, attemptObjective } = await import(new URL('../../stick-the-landing/tools/solve.mjs', import.meta.url));
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 // Plays one attempt at objective `obj`: wait 30 ticks, hold the button for `hold` ticks, then let
@@ -169,7 +170,7 @@ test('a tap (no tuck) under-rotates and fails, costing a life', () => {
   assert.ok(!nan);
   assert.equal(done.type, 'fail');
   for (let i = 0; i < 120; i++) game.step({});
-  assert.equal(game.lives, 2);
+  assert.equal(game.lives, LIVES - 1);
   assert.ok(game.drainEvents().some(e => e.type === 'lifeLost'));
   assert.equal(game.player.state, 'stand', 'respawned at the same objective');
   assert.equal(game.index, 0);
@@ -283,7 +284,7 @@ test('completing all three objectives completes the level with the summed score'
   assert.equal(g.phase, 'complete');
   assert.equal(g.score, sum);
   assert.equal(g.results.length, 3);
-  assert.equal(g.lives, 3);
+  assert.equal(g.lives, LIVES);
 });
 
 test('feet down outside the zone scores nothing and resets to the same spawn without losing a life', () => {
@@ -295,15 +296,17 @@ test('feet down outside the zone scores nothing and resets to the same spawn wit
   assert.equal(r.done.type, 'outside');
   for (let i = 0; i < 90; i++) g.step({});
   assert.equal(g.score, 0);
-  assert.equal(g.lives, 3);
+  assert.equal(g.lives, LIVES);
   assert.equal(g.index, 0);
   assert.equal(g.player.state, 'stand');
   assert.ok(Math.abs(g.player.body.parts.LowerTorso.getPosition().x - level.objectives[0].spawn.x) < 0.1);
 });
 
-test('three fails end the level; retry starts over', () => {
+// (Phase 4: five lives, was three)
+test('losing every life ends the level; retry starts over', () => {
+  assert.equal(LIVES, 5);
   const g = new Game();
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < LIVES; i++) {
     attempt(0, 1, { game: g });
     for (let k = 0; k < 120; k++) g.step({});
   }
@@ -312,7 +315,7 @@ test('three fails end the level; retry starts over', () => {
   assert.ok(g.drainEvents().some(e => e.type === 'levelFailed'));
   g.restartLevel();
   assert.equal(g.phase, 'play');
-  assert.equal(g.lives, 3);
+  assert.equal(g.lives, LIVES);
   assert.equal(g.score, 0);
   assert.equal(g.index, 0);
 });
@@ -462,7 +465,7 @@ test('falling into a pit (below killY) is a fail that costs a life and resets th
   assert.ok(fail, 'no fail');
   assert.equal(fail.reason, 'pit');
   assert.ok(events.some(e => e.type === 'lifeLost'));
-  assert.equal(g.lives, 2);
+  assert.equal(g.lives, LIVES - 1);
   assert.equal(g.index, 0);
   assert.equal(g.player.state, 'stand', 'respawned');
   assert.ok(Math.abs(g.player.body.parts.LowerTorso.getPosition().x - o.spawn.x) < 0.1);
@@ -543,8 +546,9 @@ test('timing windows meet the Phase 3 targets on every objective', () => {
   }
 });
 
-// The backflip after the Phase 3 trick refactor: every backflip window as measured before it
-// (Stage 1 tuning, [from, to, perfectFrom, perfectTo], holds from 30), to within 1 tick.
+// The tuck after the Phase 3 trick refactor and the Phase 4 shape refactor: every window as
+// measured in Phase 3 ([from, to, perfectFrom, perfectTo], holds from 30), to within 1 tick.
+// (Phase 4 added the four front flips; Phase 3 pinned only the backflips.)
 const BACKFLIP_WINDOWS = {
   'yard/Flat ground': [57, 69, 62, 67],
   'yard/Up on the box': [62, 73, 67, 71],
@@ -569,13 +573,16 @@ const BACKFLIP_WINDOWS = {
   'night/Tower double': [94, 103, 97, 101],
   'night/Double to the ledge': [94, 103, 97, 101],
   'night/Flat-ground double': [84, 91, 86, 90],
+  'rooftops/First front flip': [55, 68, 60, 66],
+  'site/Front off the scaffold': [43, 54, 48, 53],
+  'harbour/Front flip the water': [55, 68, 60, 66],
+  'night/Front flip the gap': [49, 62, 54, 60],
 };
-test('the backflip is unchanged by the trick refactor (every window within 1 tick)', () => {
+test('the tuck is unchanged by the trick and shape refactors (every window within 1 tick)', () => {
   let n = 0;
   for (const { level, objectives } of solved) {
     for (const o of objectives) {
       const want = BACKFLIP_WINDOWS[`${level.id}/${o.name}`];
-      if ((level.objectives[o.objective].trick || 'back') !== 'back') { assert.equal(want, undefined); continue; }
       assert.ok(want, `${level.id}/${o.name}: no recorded window`);
       const w = o.windows[0];
       const got = [w.from, w.to, w.perfect?.from, w.perfect?.to];
@@ -687,10 +694,11 @@ test('the clock is 60 Hz', () => {
 });
 
 // ── Phase 3: tricks ──────────────────────────────────────────────────────────
+// (Phase 4: the held pose moved from the direction to the shape, so directions list jump / open)
 test('tricks are data: the backflip is the default; the front flip spins and travels the other way', () => {
   for (const t of Object.values(TRICKS)) {
     assert.ok(t.id && t.name && [1, -1].includes(t.spin) && [1, -1].includes(t.travel), t.id);
-    for (const k of ['jump', 'tuck', 'open']) assert.ok(t.poses[k], `${t.id} pose ${k}`);
+    for (const k of ['jump', 'open']) assert.ok(t.poses[k], `${t.id} pose ${k}`);
     for (const k of ['vy', 'vx', 'spin']) assert.ok(t.jump[k] >= JUMP_LIMITS[k][0] && t.jump[k] <= JUMP_LIMITS[k][1], `${t.id} ${k}`);
   }
   assert.equal(DEFAULT_TRICK, 'back');
@@ -756,10 +764,11 @@ test('stars saved under the old thresholds are kept: stored stars never go down'
 // ── Phase 3: sound settings and audio ───────────────────────────────────────
 test('sound settings are sanitized and live under their own key, apart from progress', () => {
   assert.ok(SETTINGS_KEY.startsWith(SLUG + '.') && SETTINGS_KEY !== SAVE_KEY && SETTINGS_KEY !== BEST_KEY);
-  assert.deepEqual(defaultSettings(), { sound: true, volume: 0.6 });
+  assert.deepEqual(defaultSettings(), { sound: true, volume: 0.6, shape: 'tuck', seenUnlocks: [] });
+  const D = defaultSettings();
   for (const bad of [null, 42, 'x', [], { sound: 'yes', volume: 'loud' }, { volume: NaN }, { volume: Infinity }]) assert.deepEqual(sanitizeSettings(bad), defaultSettings(), JSON.stringify(bad));
-  assert.deepEqual(sanitizeSettings({ sound: false, volume: 3, extra: 1 }), { sound: false, volume: 1 });
-  assert.deepEqual(sanitizeSettings({ volume: -1 }), { sound: true, volume: 0 });
+  assert.deepEqual(sanitizeSettings({ sound: false, volume: 3, extra: 1 }), { ...D, sound: false, volume: 1 });
+  assert.deepEqual(sanitizeSettings({ volume: -1 }), { ...D, volume: 0 });
   const s = memoryStorage();
   for (const raw of ['{nope', '[]', '"x"']) { s.setItem(SETTINGS_KEY, raw); assert.deepEqual(loadSettings(s), defaultSettings()); }
   // saving settings leaves the progress alone, and the other way round
@@ -767,10 +776,10 @@ test('sound settings are sanitized and live under their own key, apart from prog
   const before = s.getItem(SAVE_KEY);
   assert.ok(saveSettings(s, { sound: false, volume: 0.25 }));
   assert.equal(s.getItem(SAVE_KEY), before);
-  assert.deepEqual(loadSettings(s), { sound: false, volume: 0.25 });
+  assert.deepEqual(loadSettings(s), { ...D, sound: false, volume: 0.25 });
   const p = loadProgress(s);
   recordResult(s, p, LEVELS[0], 9000);
-  assert.deepEqual(loadSettings(s), { sound: false, volume: 0.25 });
+  assert.deepEqual(loadSettings(s), { ...D, sound: false, volume: 0.25 });
   assert.ok(!('sound' in JSON.parse(s.getItem(SAVE_KEY))) && !('levels' in JSON.parse(s.getItem(SETTINGS_KEY))));
   const broken = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
   assert.deepEqual(loadSettings(broken), defaultSettings());
@@ -861,4 +870,264 @@ test('a jump emits crouch, takeoff and touchdown (with impact) events for the so
   const td = events.find(e => e.type === 'touchdown');
   assert.ok(td.impact > 1 && td.impact < 20, `impact ${td.impact}`);
   assert.ok(events.some(e => e.type === 'impact' && e.speed >= 1));
+});
+
+// ── Phase 4: shapes ──────────────────────────────────────────────────────────
+
+test('shapes are data: tuck (default, unchanged), pike and layout, with valid poses and limits', () => {
+  assert.deepEqual(SHAPE_ORDER, ['tuck', 'pike', 'layout']);
+  assert.equal(DEFAULT_SHAPE, 'tuck');
+  // the tuck is exactly the Phase 3 tuck: its pose, no release override, no spin change, ×1, open
+  assert.deepEqual(SHAPES.tuck, { id: 'tuck', name: 'Tuck', pose: 'Tuck', spinAdd: 0, multiplier: 1, unlock: 0 });
+  assert.deepEqual(POSES.Tuck.angles, { Neck: -18, Chest: -18, Belly: 28, Shoulder: 58, Elbow: 70, Wrist: 0, Hip: 100, Knee: -112, Ankle: 0 });
+  const joints = Object.keys(POSES.Tuck.angles);
+  for (const id of SHAPE_ORDER) {
+    const sh = SHAPES[id];
+    assert.equal(sh.id, id);
+    assert.match(sh.name, /^[A-Z][a-z]+$/);
+    for (const pose of [sh.pose, sh.release].filter(Boolean)) {
+      assert.ok(POSES[pose], `${id}: pose ${pose}`);
+      assert.deepEqual(Object.keys(POSES[pose].angles).sort(), [...joints].sort(), `${id}: ${pose} sets every joint`);
+    }
+    assert.ok(Number.isFinite(sh.spinAdd) && Number.isFinite(sh.multiplier) && sh.multiplier >= 1 && Number.isInteger(sh.unlock));
+    for (const [dir, g] of Object.entries(sh.grade || {})) {
+      assert.ok(TRICKS[dir], `${id}: grade for a known direction`);
+      for (const [k, v] of Object.entries(g)) assert.ok(k in GRADE && v > 0 && v <= GRADE[k], `${id} ${dir} ${k} only ever tightens`);
+    }
+    // the shape's spin stays inside JUMP_LIMITS for the default and for every override
+    for (const lv of LEVELS) for (const o of lv.objectives) {
+      const j = jumpParams(o.jump, trickFor(o.trick), sh);
+      assert.ok(j.spin >= JUMP_LIMITS.spin[0] && j.spin <= JUMP_LIMITS.spin[1]);
+    }
+  }
+  // pike folds at the hips with straight knees; layout is nearly straight
+  assert.ok(POSES.Pike.angles.Hip >= 90 && POSES.Pike.angles.Hip <= 110 && Math.abs(POSES.Pike.angles.Knee) <= 5);
+  for (const j of ['Hip', 'Knee', 'Chest', 'Belly']) assert.ok(Math.abs(POSES.Layout.angles[j]) <= 15, `layout ${j}`);
+  assert.deepEqual([SHAPES.pike.unlock, SHAPES.layout.unlock], [5, 10]);
+  assert.ok(SHAPES.layout.multiplier > SHAPES.pike.multiplier);
+  assert.equal(shapeFor('nope'), SHAPES.tuck);
+  assert.equal(trickName(TRICKS.back, SHAPES.pike), 'Pike backflip');
+  assert.equal(trickName(TRICKS.front, SHAPES.layout), 'Layout front flip');
+});
+
+test('points = trick score x grade multiplier x shape multiplier', () => {
+  for (const m of SHAPE_ORDER.map(id => SHAPES[id].multiplier)) {
+    for (const [rot, grade] of [[360, 'perfect'], [372, 'good'], [701, 'sloppy'], [355, 'fail']]) {
+      assert.equal(landingPoints(rot, grade, m), Math.round(trickScore(rot) * multiplier(grade) * m));
+    }
+  }
+  assert.equal(landingPoints(360, 'perfect'), landingPoints(360, 'perfect', 1));
+});
+
+test('shape unlocks come from total stars (5 for pike, 10 for layout); no save data is added', () => {
+  const prog = stars => {
+    const p = emptyProgress(); let left = stars;
+    for (const lv of LEVELS) { const n = Math.min(3, left); if (n) p.levels[lv.id] = { best: 1000 * n, stars: n }; left -= n; }
+    return p;
+  };
+  assert.equal(totalStars(emptyProgress()), 0);
+  assert.equal(totalStars({ version: 2, levels: { yard: { best: 1, stars: 3 }, nowhere: { best: 1, stars: 3 } } }), 3, 'unknown levels do not count');
+  for (const [n, open] of [[0, ['tuck']], [4, ['tuck']], [5, ['tuck', 'pike']], [9, ['tuck', 'pike']], [10, ['tuck', 'pike', 'layout']], [15, ['tuck', 'pike', 'layout']]]) {
+    assert.equal(totalStars(prog(n)), n);
+    assert.deepEqual(unlockedShapes(prog(n)), open, `${n} stars`);
+  }
+  assert.ok(!shapeUnlocked(prog(15), 'nope'));
+  // the notice: only shapes whose requirement this result crossed, and only once
+  assert.deepEqual(newUnlocks(4, 5), ['pike']);
+  assert.deepEqual(newUnlocks(3, 11), ['pike', 'layout']);
+  assert.deepEqual(newUnlocks(5, 9), []);
+  assert.deepEqual(newUnlocks(9, 10, ['layout']), []);
+  assert.deepEqual(newUnlocks(4, 10, ['pike']), ['layout']);
+  assert.deepEqual(newUnlocks(10, 10), [], 'an existing save already past the threshold gets no notice');
+});
+
+test('shape settings are sanitized; the progress save stays v2 and byte-identical', () => {
+  const D = defaultSettings();
+  for (const shape of ['nope', '__proto__', 'constructor', 7, null, 'Pike']) assert.equal(sanitizeSettings({ shape }).shape, 'tuck', String(shape));
+  assert.equal(sanitizeSettings({ shape: 'layout' }).shape, 'layout');
+  assert.deepEqual(sanitizeSettings({ seenUnlocks: ['layout', 'x', 'pike', 'pike', 3] }).seenUnlocks, ['pike', 'layout']);
+  for (const bad of ['pike', { pike: true }, null]) assert.deepEqual(sanitizeSettings({ seenUnlocks: bad }).seenUnlocks, []);
+  const s = memoryStorage();
+  const p = loadProgress(s);
+  recordResult(s, p, LEVELS[0], LEVELS[0].stars[1]);
+  recordResult(s, p, LEVELS[1], LEVELS[1].stars[0]);
+  const before = s.getItem(SAVE_KEY);
+  assert.deepEqual(Object.keys(JSON.parse(before)), ['version', 'levels']);
+  assert.equal(JSON.parse(before).version, 2);
+  for (const e of Object.values(JSON.parse(before).levels)) assert.deepEqual(Object.keys(e), ['best', 'stars']);
+  assert.ok(saveSettings(s, { ...D, shape: 'pike', seenUnlocks: ['pike'] }));
+  assert.equal(s.getItem(SAVE_KEY), before, 'choosing a shape never touches the progress save');
+  assert.deepEqual(loadSettings(s), { ...D, shape: 'pike', seenUnlocks: ['pike'] });
+  assert.deepEqual(loadProgress(s), JSON.parse(before));
+});
+
+test('input: shape keys, and a press on the shape chip (a button) never holds the flip button', () => {
+  assert.deepEqual(shapeKey('KeyQ'), { step: -1 });
+  assert.deepEqual(shapeKey('KeyE'), { step: 1 });
+  assert.deepEqual(['Digit1', 'Digit2', 'Digit3', 'Numpad3'].map(shapeKey), [{ index: 0 }, { index: 1 }, { index: 2 }, { index: 2 }]);
+  assert.equal(shapeKey('Space'), null);
+  // isUiTarget needs no DOM: anything with closest() is asked about the UI selector
+  const chip = { closest: sel => (sel === UI_SELECTOR ? chip : null) };
+  const canvas = { closest: () => null };
+  assert.ok(isUiTarget(chip));
+  assert.ok(!isUiTarget(canvas) && !isUiTarget(null) && !isUiTarget({}) && !isUiTarget(window0()));
+  // the real Input class on a stand-in event target
+  const listeners = {};
+  const input = new Input({ addEventListener: (type, fn) => { listeners[type] = fn; } });
+  const fired = [];
+  input.on('shape', k => fired.push(k));
+  const ev = (target, extra = {}) => ({ target, pointerId: 1, pointerType: 'touch', button: 0, preventDefault() {}, ...extra });
+  listeners.pointerdown(ev(chip));
+  assert.equal(input.held, false, 'tapping the chip does not start a flip');
+  listeners.pointerdown(ev(canvas));
+  assert.equal(input.held, true, 'tapping anywhere else still does');
+  listeners.pointerup(ev(canvas));
+  assert.equal(input.held, false);
+  listeners.keydown({ code: 'KeyE', repeat: false, preventDefault() {} });
+  listeners.keydown({ code: 'Digit3', repeat: false, preventDefault() {} });
+  assert.deepEqual(fired, [{ step: 1 }, { index: 2 }]);
+  input.setEnabled(false);
+  listeners.keydown({ code: 'KeyQ', repeat: false, preventDefault() {} });
+  assert.equal(fired.length, 2, 'no shape keys behind a menu');
+});
+function window0() { return { closest: undefined }; }
+
+test('the shape changes only at a spawn, applies to the take-off and carries across objectives', () => {
+  const g = new Game({ shape: 'pike' });
+  assert.equal(g.shape, 'pike');
+  assert.equal(g.player.shape, SHAPES.pike);
+  assert.equal(g.player.name, 'Pike backflip');
+  assert.equal(new Game({ shape: 'bogus' }).shape, 'tuck');
+  assert.ok(g.canChangeShape);
+  assert.equal(g.setShape('layout'), true);
+  assert.equal(g.player.jump.spin, jumpParams(g.objective.jump, g.player.trick, SHAPES.layout).spin);
+  assert.equal(g.setShape('nope'), false);
+  g.step({ held: false });                // a button down at spawn must be released first
+  g.step({ held: true });                 // crouching now: no changes until the next spawn
+  assert.equal(g.player.state, 'crouch');
+  assert.equal(g.canChangeShape, false);
+  assert.equal(g.setShape('tuck'), false);
+  assert.equal(g.player.shape, SHAPES.layout);
+  g.restartObjective();
+  assert.equal(g.player.shape, SHAPES.layout, 'a restart keeps the shape');
+  g.index = 1; g.spawn();
+  assert.equal(g.player.shape, SHAPES.layout, 'the next objective keeps the shape');
+  assert.equal(g.setShape('tuck'), true);
+  assert.equal(g.player.shape, SHAPES.tuck);
+});
+
+// Phase 4 windows per shape, from `node tools/solve.mjs <level> --shape <id>` (holds from 1; the
+// widest window): [from, to, perfectFrom, perfectTo], null where the shape cannot complete it.
+const SHAPE_WINDOWS = {
+  pike: {
+    'yard/Flat ground': [55, 65, 59, 64],
+    'yard/Up on the box': [59, 70, 64, 69],
+    'yard/Off the platform': [45, 56, 49, 54],
+    'rooftops/Warm-up': [55, 65, 59, 64],
+    'rooftops/First front flip': [49, 63, 54, 61],
+    'rooftops/Onto the air-con': [60, 71, 64, 70],
+    'rooftops/Across the alley': [56, 66, 60, 64],
+    'rooftops/Down a floor': [47, 58, 51, 56],
+    'site/Onto the blocks': [57, 68, 61, 66],
+    'site/Land on the ramp': [57, 67, 60, 65],
+    'site/Over the trench': [56, 66, 60, 64],
+    'site/Front off the scaffold': [35, 47, 40, 46],
+    'site/Off the scaffold': [45, 56, 48, 53],
+    'site/Stick the girder': [51, 61, 54, 59],
+    'harbour/Mind the gap': [55, 65, 59, 64],
+    'harbour/Container top': [58, 68, 61, 66],
+    'harbour/Front flip the water': [49, 63, 54, 61],
+    'harbour/Down the slip': [53, 64, 57, 62],
+    'harbour/Double off the stack': [98, 106, 102, 106],
+    'harbour/The last bollard': [55, 65, 59, 64],
+    'night/Roof to roof': [55, 65, 59, 64],
+    'night/Up to the sign': [56, 66, 60, 64],
+    'night/Pitched roof': [53, 65, 57, 63],
+    'night/Tower double': [98, 107, 101, 107],
+    'night/Double to the ledge': [98, 107, 101, 107],
+    'night/Front flip the gap': [42, 56, 47, 54],
+    'night/Flat-ground double': null,
+  },
+  layout: {
+    'yard/Flat ground': [47, 84, 65, 81],
+    'yard/Up on the box': [74, 80, null, null],
+    'yard/Off the platform': [1, 34, 1, 23],
+    'rooftops/Warm-up': [47, 84, 65, 81],
+    'rooftops/First front flip': [32, 93, 53, 93],
+    'rooftops/Onto the air-con': [73, 83, null, null],
+    'rooftops/Across the alley': [52, 87, 70, 82],
+    'rooftops/Down a floor': [1, 44, 1, 36],
+    'site/Onto the blocks': [68, 84, 78, 84],
+    'site/Land on the ramp': [58, 91, 72, 84],
+    'site/Over the trench': [52, 87, 70, 82],
+    'site/Front off the scaffold': null,
+    'site/Off the scaffold': [1, 23, null, null],
+    'site/Stick the girder': [1, 64, 37, 59],
+    'harbour/Mind the gap': [47, 84, 65, 81],
+    'harbour/Container top': [68, 84, 79, 84],
+    'harbour/Front flip the water': [32, 93, 53, 93],
+    'harbour/Down the slip': [33, 82, 55, 76],
+    'harbour/Double off the stack': null,
+    'harbour/The last bollard': [53, 84, 65, 81],
+    'night/Roof to roof': [47, 84, 65, 81],
+    'night/Up to the sign': [63, 85, 75, 85],
+    'night/Pitched roof': [37, 82, 55, 78],
+    'night/Tower double': null,
+    'night/Double to the ledge': null,
+    'night/Front flip the gap': [1, 49, 1, 42],
+    'night/Flat-ground double': null,
+  },
+};
+// The single objectives where the layout misses its target (8+ ticks, 3+ Perfect). It is set at
+// take-off (holding adds only ~1.5°/tick), so it is short of spin on these step-ups and has too
+// much off the 3 m scaffold. Pinned so a change shows up; see HANDOFF.md.
+const LAYOUT_MISSES = ['yard/Up on the box', 'rooftops/Onto the air-con', 'site/Front off the scaffold', 'site/Off the scaffold'];
+const TARGET = { pike: [10, 4], layout: [8, 3] };
+
+test('pike and layout windows: targets on paper, and every recorded edge holds to within 1 tick', () => {
+  for (const shape of ['pike', 'layout']) {
+    const misses = [];
+    let checked = 0;
+    for (const level of LEVELS) {
+      level.objectives.forEach((o, i) => {
+        const key = `${level.id}/${o.name}`;
+        assert.ok(key in SHAPE_WINDOWS[shape], `${shape}: ${key} has no recorded window`);
+        const w = SHAPE_WINDOWS[shape][key];
+        const double = (o.minRotation || 0) >= 700;
+        if (!double) {
+          const [len, perf] = TARGET[shape];
+          if (!w || w[1] - w[0] + 1 < len || !w[2] || w[3] - w[2] + 1 < perf) misses.push(key);
+        }
+        if (!w) return;
+        const at = h => attemptObjective(level, i, h, { shape });
+        for (const h of [w[0] + 1, w[1] - 1]) assert.equal(at(h).outcome, 'complete', `${shape} ${key}: hold ${h} completes`);
+        if (w[0] > 2) assert.notEqual(at(w[0] - 2).outcome, 'complete', `${shape} ${key}: hold ${w[0] - 2} is too short`);
+        // (a window that runs into holds the landing comes before has no firm upper edge)
+        if (!at(w[1]).stillHeld) assert.notEqual(at(w[1] + 2).outcome, 'complete', `${shape} ${key}: hold ${w[1] + 2} is too long`);
+        if (w[2]) {
+          const a = at(Math.round((w[2] + w[3]) / 2));
+          assert.equal(a.grade, 'perfect', `${shape} ${key}: middle of the Perfect run`);
+          assert.equal(a.points, landingPoints(a.rotation, 'perfect', SHAPES[shape].multiplier), 'points include the shape multiplier');
+        }
+        checked++;
+      });
+    }
+    assert.deepEqual(misses, shape === 'pike' ? [] : LAYOUT_MISSES, `${shape}: singles below target`);
+    assert.ok(checked > 20);
+  }
+  // which shapes can do the required doubles: the tuck all four, the pike three, the layout none
+  const doubles = LEVELS.flatMap(l => l.objectives.filter(o => (o.minRotation || 0) >= 700).map(o => `${l.id}/${o.name}`));
+  assert.equal(doubles.length, 4);
+  assert.deepEqual(doubles.filter(k => SHAPE_WINDOWS.pike[k]), ['harbour/Double off the stack', 'night/Tower double', 'night/Double to the ledge']);
+  assert.deepEqual(doubles.filter(k => SHAPE_WINDOWS.layout[k]), []);
+});
+
+test('no shape can double on flat ground with the default jump', () => {
+  const flat = LEVELS[0];
+  assert.equal(flat.objectives[0].jump, undefined);
+  for (const shape of SHAPE_ORDER) {
+    let max = 0;
+    for (let h = 40; h <= 160; h += 10) max = Math.max(max, attemptObjective(flat, 0, h, { shape }).rotation);
+    assert.ok(max < 600, `${shape}: tops out at ${max.toFixed(0)}°`);
+  }
 });

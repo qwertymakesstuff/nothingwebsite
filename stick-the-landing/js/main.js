@@ -10,7 +10,8 @@ import { Hud } from './hud.js';
 import { Input } from './input.js';
 import { LEVELS } from './levels.js';
 import { THEMES } from './themes.js';
-import { defaultStorage, loadProgress, recordResult, isUnlocked, levelBest, levelStars } from './save.js';
+import { defaultStorage, loadProgress, recordResult, isUnlocked, levelBest, levelStars, totalStars, shapeUnlocked, unlockedShapes, newUnlocks } from './save.js';
+import { SHAPE_ORDER, DEFAULT_SHAPE } from './tuning.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { createAudio } from './audio.js';
 import { TICK, GAME_NAME } from './config.js';
@@ -24,7 +25,7 @@ const input = new Input(window);
 
 document.title = GAME_NAME;
 const progress = loadProgress(storage);
-const settings = loadSettings(storage);   // sound on/off and volume: a separate key from progress
+const settings = loadSettings(storage);   // sound, volume, shape, seen unlocks: a separate key from progress
 const audio = createAudio();
 audio.configure(settings);
 let levelIdx = 0;
@@ -37,7 +38,7 @@ let fps = 60, fpsAcc = 0, fpsFrames = 0;
 
 function useLevel(i) {
   levelIdx = i;
-  game = new Game({ level: LEVELS[i] });
+  game = new Game({ level: LEVELS[i], shape: playShape() });
   frameEl.style.background = (THEMES[LEVELS[i].theme] || THEMES.yard).sky[0];
   renderer.snapCamera();
   acc = 0;
@@ -59,9 +60,7 @@ const levelInfo = focus => ({
   focus,
   levels: LEVELS.map((l, i) => ({ name: l.name, unlocked: isUnlocked(progress, i), best: levelBest(progress, l.id), stars: levelStars(progress, l.id) })),
 });
-const totalStars = () => LEVELS.reduce((s, l) => s + levelStars(progress, l.id), 0);
-
-function openStart() { show('start', { totalStars: totalStars(), maxStars: LEVELS.length * 3 }); }
+function openStart() { show('start', { totalStars: totalStars(progress), maxStars: LEVELS.length * 3 }); }
 function openSelect(focus = firstOpenUnfinished()) {
   if (!isUnlocked(progress, focus)) focus = 0;
   if (levelIdx !== focus || !game) useLevel(focus);
@@ -91,6 +90,31 @@ function back() {
   else if (screen === 'pause') setPaused(false);
   else if (screen === 'failed' || screen === 'complete') openSelect(levelIdx);
 }
+
+// ── Shapes ────────────────────────────────────────────────────────────────────
+// The chosen shape lives in the settings (it persists across objectives, levels and reloads);
+// which shapes are open comes from the stars saved. A saved shape that is not open plays as tuck.
+const playShape = () => (shapeUnlocked(progress, settings.shape) ? settings.shape : DEFAULT_SHAPE);
+hud.unlocked = unlockedShapes(progress);
+function chooseShape(id, sound) {
+  if (screen !== 'play' || !game.canChangeShape || !shapeUnlocked(progress, id) || id === game.shape) return false;
+  game.setShape(id);
+  settings.shape = id;
+  saveSettings(storage, settings);
+  audio.play(sound);
+  return true;
+}
+input.on('shape', k => {
+  const open = unlockedShapes(progress);
+  if (k.index !== undefined) chooseShape(SHAPE_ORDER[k.index], 'move');
+  else chooseShape(open[(open.indexOf(game.shape) + k.step + open.length) % open.length], 'move');
+});
+// the chip is a button row, so Input never treats a press on it as the flip button
+hud.el.shapeChip.addEventListener('click', e => {
+  const b = e.target instanceof Element && e.target.closest('button[data-shape]');
+  if (b) chooseShape(b.dataset.shape, 'select');
+  if (b && document.activeElement === b) b.blur();   // so Space goes back to flipping
+});
 
 input.on('pause', back);
 input.on('restart', restartObjective);
@@ -129,7 +153,7 @@ document.addEventListener('focusin', e => {
   if (performance.now() - navAt < 200 && e.target instanceof Element && e.target.closest('.screen button')) audio.play('move');
 });
 document.addEventListener('click', e => {
-  if (e.target instanceof Element && e.target.closest('.screen button:not(.sound-toggle), #hud button')) audio.play('select');
+  if (e.target instanceof Element && e.target.closest('.screen button:not(.sound-toggle), #hud button:not([data-shape])')) audio.play('select');
 });
 
 // what the world sounds like: one call per game event
@@ -205,8 +229,13 @@ function frame(now) {
       hud.event(e);
       playEvent(e);
       if (e.type === 'levelComplete') {
+        const before = totalStars(progress);
         const result = recordResult(storage, progress, game.level, e.score);
-        show('complete', { result, hasNext: levelIdx + 1 < LEVELS.length });
+        // a "New trick unlocked" notice, once per shape: the seen list is in the settings
+        const unlocks = newUnlocks(before, totalStars(progress), settings.seenUnlocks);
+        if (unlocks.length) { settings.seenUnlocks = [...settings.seenUnlocks, ...unlocks]; saveSettings(storage, settings); }
+        hud.unlocked = unlockedShapes(progress);
+        show('complete', { result, unlocks, hasNext: levelIdx + 1 < LEVELS.length });
         audio.play('stars', result.earned);
       } else if (e.type === 'levelFailed') { show('failed'); audio.play('failed'); }
     }
@@ -226,5 +255,5 @@ requestAnimationFrame(t => { last = t; frame(t); });
 
 // for poking at the game from the console and the browser play-tests
 window.stickTheLanding = {
-  get game() { return game; }, get screen() { return screen; }, renderer, hud, input, progress, settings, audio, playLevel, openSelect,
+  get game() { return game; }, get screen() { return screen; }, renderer, hud, input, progress, settings, audio, playLevel, openSelect, chooseShape,
 };

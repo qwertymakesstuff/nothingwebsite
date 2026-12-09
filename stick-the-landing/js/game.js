@@ -6,16 +6,18 @@ import { Player } from './player.js';
 import { LEVELS } from './levels.js';
 import { TICK, LIVES } from './config.js';
 import { landingPoints, multiplier } from './scoring.js';
-import { LIMP_TIME, RESULT_TIME } from './tuning.js';
+import { LIMP_TIME, RESULT_TIME, SHAPES, DEFAULT_SHAPE } from './tuning.js';
 
 export function insideZone(feet, z) {
   return feet.every(f => f.x >= z.x && f.x <= z.x + z.w && f.y >= z.y - 0.05 && f.y <= z.y + z.h);
 }
 
 export class Game {
-  constructor({ level = LEVELS[0], lives = LIVES } = {}) {
+  // shape: the player's chosen shape id (see setShape); it carries across objectives
+  constructor({ level = LEVELS[0], lives = LIVES, shape = DEFAULT_SHAPE } = {}) {
     this.level = level;
     this.maxLives = lives;
+    this.shape = SHAPES[shape] ? shape : DEFAULT_SHAPE;
     const { world, touching, impacts } = createWorld();
     this.world = world;
     this.touching = touching;
@@ -52,12 +54,24 @@ export class Game {
     this.impacts.length = 0;
     for (const c of this.crates) resetCrate(c);
     const o = this.objective;
-    this.player = new Player(this.world, this.touching, o.spawn, o.facing, o.jump, o.trick);
+    this.player = new Player(this.world, this.touching, o.spawn, o.facing, o.jump, o.trick, this.shape);
     this.pending = null;
     this.message = null;
     this.prevHeld = true;         // a button already down at spawn must be released first
     this.snapshot();
     this.snapshot();
+  }
+
+  // Whether the shape can be changed now: standing at the spawn, before the crouch, with nothing
+  // pending (not during a result or a reset).
+  get canChangeShape() { return this.phase === 'play' && !this.pending && this.player.state === 'stand'; }
+
+  // Chooses the shape for this and later objectives. Only at the spawn; returns whether it changed.
+  // (Unlocks are checked by the caller: the game itself knows nothing about saved stars.)
+  setShape(id) {
+    if (!SHAPES[id] || id === this.shape || !this.canChangeShape) return false;
+    this.shape = id;
+    return this.player.setShape(id);
   }
 
   restartObjective() {
@@ -117,10 +131,11 @@ export class Game {
         this.message = { kind: 'short', need };
         this.later(RESULT_TIME, () => this.spawn());
       } else if (insideZone(e.feet, this.objective.finish)) {
-        const points = landingPoints(e.rotation, e.grade);
+        const pl = this.player, shapeMult = pl.shape.multiplier;
+        const points = landingPoints(e.rotation, e.grade, shapeMult);
         this.score += points;
-        this.results.push({ objective: this.index, grade: e.grade, rotation: e.rotation, points });
-        this.emit({ type: 'complete', grade: e.grade, points, trick: e.trick, mult: multiplier(e.grade) });
+        this.results.push({ objective: this.index, grade: e.grade, rotation: e.rotation, points, trick: pl.trick.id, shape: pl.shape.id, name: pl.name });
+        this.emit({ type: 'complete', grade: e.grade, points, trick: e.trick, mult: multiplier(e.grade), shapeMult, name: pl.name, shape: pl.shape.id });
         this.message = { kind: 'grade', grade: e.grade, points };
         this.later(RESULT_TIME, () => {
           if (this.index + 1 >= this.objectiveCount) { this.phase = 'complete'; this.emit({ type: 'levelComplete', score: this.score }); }

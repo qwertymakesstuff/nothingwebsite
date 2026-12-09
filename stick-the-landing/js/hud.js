@@ -2,6 +2,8 @@
 // the debug readout, and the start, level select, pause, level failed and level complete screens.
 
 import { GRADE_LABEL, multiplier, trickScore } from './scoring.js';
+import { SHAPES, SHAPE_ORDER } from './tuning.js';
+import { trickName } from './player.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('en-US');
@@ -19,10 +21,30 @@ export class Hud {
       failedScore: $('failed-score'), completeScore: $('complete-score'), completeBest: $('complete-best'),
       completeNew: $('complete-new'), completeList: $('complete-list'), levelName: $('level-name'),
       start: $('screen-start'), select: $('screen-select'), levelList: $('level-list'), startProgress: $('start-progress'),
-      completeStars: $('complete-stars'), completeThresholds: $('complete-thresholds'), next: $('btn-next'),
+      completeStars: $('complete-stars'), completeUnlock: $('complete-unlock'), shapeChip: $('shape-chip'), completeThresholds: $('complete-thresholds'), next: $('btn-next'),
     };
     this.last = {};
     this.gradeTimer = 0;
+    this.unlocked = ['tuck'];   // set by main.js from the stars saved
+    this.el.shapeChip.innerHTML = SHAPE_ORDER.map(id => `<button type="button" data-shape="${id}" aria-pressed="false"></button>`).join('');
+    this.shapeButtons = [...this.el.shapeChip.querySelectorAll('button')];
+  }
+
+  // The chooser: the chosen shape lit, locked shapes with their star requirement, dimmed (and
+  // refusing changes) unless the player stands at a spawn.
+  updateShapeChip(game) {
+    const key = `${game.shape}|${game.canChangeShape}|${this.unlocked.join()}`;
+    if (this.last.chip === key) return;
+    this.last.chip = key;
+    this.el.shapeChip.classList.toggle('busy', !game.canChangeShape);
+    for (const b of this.shapeButtons) {
+      const sh = SHAPES[b.dataset.shape], open = this.unlocked.includes(sh.id), on = sh.id === game.shape;
+      b.innerHTML = open ? sh.name : `${sh.name}<small>🔒 ${sh.unlock}★</small>`;
+      b.classList.toggle('locked', !open);
+      b.setAttribute('aria-pressed', String(on));
+      b.setAttribute('aria-disabled', String(!open || !game.canChangeShape));
+      b.title = open ? `${sh.name}${sh.multiplier !== 1 ? ` (points ×${sh.multiplier})` : ''}` : `${sh.name}: unlocks at ${sh.unlock} stars`;
+    }
   }
 
   set(key, el, value, prop = 'textContent') {
@@ -40,7 +62,9 @@ export class Hud {
 
   event(e) {
     if (e.type === 'complete') {
-      this.popup(`<b>${GRADE_LABEL[e.grade]}</b><span>${fmt(e.trick)} × ${e.mult} = +${fmt(e.points)}</span>`, e.grade);
+      // "Perfect! / Layout backflip ×2 ×1.6 / 1,234 → +3,949" (the shape multiplier only when not 1)
+      const shapeX = e.shapeMult && e.shapeMult !== 1 ? ` ×${e.shapeMult}` : '';
+      this.popup(`<b>${GRADE_LABEL[e.grade]}</b><span>${e.name} ×${e.mult}${shapeX}</span><span>${fmt(e.trick)} → +${fmt(e.points)}</span>`, e.grade);
     } else if (e.type === 'short') {
       this.popup(`<b>Not enough spin</b><span>This one needs ${e.need >= 700 ? 'a double' : `${e.need}°`}: ${Math.round(e.rotation)}°</span>`, 'outside');
     } else if (e.type === 'outside') {
@@ -62,8 +86,9 @@ export class Hud {
     // the trick cue: name and a turning arrow (the way the body will turn on screen) while
     // standing at the spawn and through the crouch
     const ready = game.phase === 'play' && (p.state === 'stand' || p.state === 'crouch');
-    this.set('trickName', this.el.trickName, p.trick.name);
+    this.set('trickName', this.el.trickName, trickName(p.trick, p.shape));
     this.set('trickCue', this.el.trickCue, `trick-cue ${p.trick.id}${p.spinDir < 0 ? ' cw' : ''}${ready ? ' show' : ''}${p.state === 'crouch' ? ' crouch' : ''}`, 'className');
+    this.updateShapeChip(game);
     const flying = p.state === 'jump' || p.state === 'air' || p.state === 'landing';
     this.set('trickOn', this.el.trick, flying ? 'trick show' : 'trick', 'className');
     if (flying) {
@@ -110,8 +135,12 @@ export class Hud {
       const [two, three] = game.level.stars;
       this.el.completeThresholds.textContent = `★★ ${fmt(two)} · ★★★ ${fmt(three)}`;
       this.el.completeList.innerHTML = game.results.map(x =>
-        `<li><span>${game.level.objectives[x.objective].name}</span><span>${Math.round(x.rotation)}° · ${GRADE_LABEL[x.grade]}</span><b>+${fmt(x.points)}</b></li>`).join('');
+        `<li><span>${game.level.objectives[x.objective].name}</span><span>${x.name ? `${x.name} · ` : ''}${Math.round(x.rotation)}° · ${GRADE_LABEL[x.grade]}</span><b>+${fmt(x.points)}</b></li>`).join('');
       this.el.next.hidden = !info.hasNext;
+      const u = info.unlocks || [];
+      this.el.completeUnlock.hidden = !u.length;
+      this.el.completeUnlock.textContent = u.length
+        ? `New trick unlocked: ${u.map(id => SHAPES[id].name).join(' and ')}! Pick it at any spawn with Q / E, 1–3 or the shape buttons.` : '';
     }
     if (name === 'start') this.el.startProgress.textContent = info.totalStars ? `★ ${info.totalStars} / ${info.maxStars}` : '';
     if (name === 'select') this.renderLevelList(info);

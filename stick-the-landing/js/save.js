@@ -7,6 +7,7 @@
 
 import { BEST_KEY, SAVE_KEY } from './config.js';
 import { LEVELS, starsFor } from './levels.js';
+import { SHAPES, SHAPE_ORDER } from './tuning.js';
 
 export const SAVE_VERSION = 2;
 
@@ -80,3 +81,13 @@ export const levelStars = (progress, id) => progress.levels[id]?.stars || 0;
 export const levelBest = (progress, id) => progress.levels[id]?.best || 0;
 // Level 1 is always open; each later level opens when the one before it has been completed.
 export const isUnlocked = (progress, i) => i === 0 || levelStars(progress, LEVELS[i - 1]?.id) >= 1;
+
+// Shape unlocks (Phase 4) are derived from the stars already saved, so they need no save data:
+// a player who already has enough stars has the shape at once.
+export const totalStars = progress => LEVELS.reduce((sum, lv) => sum + levelStars(progress, lv.id), 0);
+export const shapeUnlocked = (progress, id) => !!SHAPES[id] && totalStars(progress) >= SHAPES[id].unlock;
+export const unlockedShapes = progress => SHAPE_ORDER.filter(id => shapeUnlocked(progress, id));
+// Shapes whose star requirement a result has just crossed (before < unlock <= after) and whose
+// notice has not been shown yet (`seen`, from the settings). Order as SHAPE_ORDER.
+export const newUnlocks = (before, after, seen = []) =>
+  SHAPE_ORDER.filter(id => SHAPES[id].unlock > before && SHAPES[id].unlock <= after && !seen.includes(id));

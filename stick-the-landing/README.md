@@ -17,17 +17,29 @@ and the site listings.
   into the objective's trick, shown under the objective name at the top (with an arrow that turns
   the way the body will): a **Backflip** (the default) or a **Front flip** (yellow), which turns
   forwards and travels the way the player faces.
-- **Hold** to stay tucked and spin faster. **Let go** to open up and slow the spin for the
-  landing. You can tuck again in the air.
+- **Hold** to stay in your shape and spin; **let go** to open up and slow the spin for the
+  landing. You can close up again in the air.
+- **Shapes** (what you hold): **Tuck** (knees in, the default), **Pike** (legs straight, folded
+  at the hips, points ×1.1, opens at 5 stars) and **Layout** (body straight, points ×1.25, opens
+  at 10 stars). The HUD names the trick: "Pike backflip", "Layout front flip".
+  - Tuck: holding speeds the spin a lot, so the timing decides the landing.
+  - Pike: the same timing as the tuck, but no flat-ground double.
+  - Layout: holding barely changes the spin, so the take-off decides the flip. It lands easily
+    where its spin fits and cannot land some step-ups, the 3 m scaffold or any double.
+- **Choosing a shape:** `Q` / `E` cycle, `1` `2` `3` pick, or tap the Tuck · Pike · Layout chip
+  under the score. It changes only while you stand at a spawn. Tapping the chip never starts a
+  flip. The choice is kept across objectives, levels and reloads. A locked shape shows the stars
+  it needs, and a level result that crosses 5 or 10 stars shows "New trick unlocked" once.
 - **Land on your feet in the green zone.** The landing is graded from the torso's angle when the
   first foot touches: Perfect (±14°, ×2), Good (±24°, ×1.5), Sloppy (24–33° under-rotated, ×1).
   Further over or under is a fail: those landings fall more often than not (measured; see
   `HANDOFF.md`). A front flip fails past 21° over, where its landings start pitching onto the face.
-  Points = 1000 per 360° of rotation × the multiplier.
+  Points = 1000 per 360° of rotation × the grade multiplier × the shape multiplier (shown in the
+  popup: "Perfect! Layout backflip ×2 ×1.25").
 - Feet down outside the zone: no points, try again from the same spot.
 - Head or torso first, too far over or under, or a fall after landing: the body goes limp, you
-  lose one of three lives and start that objective again.
-- `R` (or ↺) restarts the objective, `Esc` / `P` (or ❚❚) pauses, `M` mutes / unmutes (anywhere),
+  lose one of five lives and start that objective again.
+- `Q` / `E` / `1`–`3` choose the shape, `R` (or ↺) restarts the objective, `Esc` / `P` (or ❚❚) pauses, `M` mutes / unmutes (anywhere),
   `F1` shows the debug overlay (state, rotation, angular velocity, landing angle, contacts,
   collider outlines).
 
@@ -46,8 +58,9 @@ no music or ambient loop.
 
 - **Settings:** *Sound: on/off* and a volume slider on the start screen and the pause menu, and `M`
   anywhere. Default: on, volume 60 %. Saved in `localStorage` under `stick-the-landing.settings`
-  (`{ "sound": true, "volume": 0.6 }`), apart from the progress save; anything unreadable falls
-  back to the defaults.
+  (`{ "sound": true, "volume": 0.6, "shape": "tuck", "seenUnlocks": [] }`: the chosen shape and
+  which unlock notices have been shown), apart from the progress save; anything unreadable falls
+  back to the defaults. Shape unlocks need no save data: they come from the stars in the save.
 - The audio context is created only on the first tap, click or key press (browsers block sound
   before one) and never while sound is off.
 - Paused or behind a menu the world is silent (the whoosh stops; only menu clicks and the result
@@ -153,6 +166,8 @@ on flat ground with the default jump, or if any backflip window moves by more th
    G good, S sloppy, o outside, s short of `minRotation`, . fail) and the windows. Move zones,
    terrain, crates or overrides until every single has a window of 12+ ticks with 5+ Perfect
    (doubles 8+ with 3+). Change the layout, never the global values in `tuning.js`.
+   `--shape pike` (or `layout`, or `all`) solves for another shape; the tests pin the pike and
+   layout windows too (`SHAPE_WINDOWS`), so update them when a level changes.
 4. Set `stars` from the solver as described above, then run the tests: they check the level data,
    the window targets, and that the thresholds match.
 5. Regenerate the offline file list if you added files: `node tools/offline/build-manifest.mjs`.
@@ -161,12 +176,22 @@ on flat ground with the default jump, or if any backflip window moves by more th
 
 A trick is data in `TRICKS` in `js/tuning.js`: `id`, `name` (shown in the HUD), `spin` (+1 turns
 backwards relative to the way the player faces, −1 forwards), `travel` (−1 pushes backwards, +1
-forwards), `poses` (`jump`, `tuck`, `open`: keys of `POSES`), default `jump: { vy, vx, spin }` and
+forwards), `poses` (`jump`, `open`: keys of `POSES`), default `jump: { vy, vx, spin }` and
 optionally `grade: { sloppyOver, sloppyUnder }`, lower fail limits where its landings survive
 less. Measure that with touchdown-angle runs as in `HANDOFF.md`: a limit should keep at least 90 %
 of touchdowns standing. The player uses only the joint motors, the take-off velocity change, the
 spin impulse and (if `TUCK_TORQUE` > 0) the tuck torque, for every trick; nothing else pushes the
 body in the air. Use it with `trick: '<id>'` on an objective, then solve it as above.
+
+## Adding a shape
+
+The trick in play is a direction (above) times a shape, chosen by the player. A shape is data in
+`SHAPES` in `js/tuning.js` (order: `SHAPE_ORDER`): `id`, `name`, `pose` (a key of `POSES`, held
+while the button is down), optional `release` (the pose when it is up; default the direction's
+`open`), `spinAdd` (added to the take-off spin, clamped to `JUMP_LIMITS.spin`), optional
+`grade: { back: {...}, front: {...} }` (tighter fail limits, measured as for tricks),
+`multiplier` (on the points) and `unlock` (total stars). Then solve every level with
+`--shape <id>`, pin the windows in the tests and add a chip button label if the name is long.
 
 ## Testing
 

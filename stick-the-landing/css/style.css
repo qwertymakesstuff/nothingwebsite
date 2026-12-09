@@ -56,13 +56,32 @@ html, body {
 .trick-cue.cw .spin-icon { transform: scaleX(-1); }      /* turns clockwise on screen */
 .trick-cue.front { color: #ffd166; }
 
+/* the shape chooser: three segments under the score and lives */
+.hud-col { display: flex; flex-direction: column; gap: max(0.8cqw, 5px); align-items: flex-start; }
+.shape-chip {
+  pointer-events: auto; display: flex; gap: 2px; padding: 3px;
+  border-radius: 10px; background: rgba(16, 21, 42, 0.55); backdrop-filter: blur(2px); font-size: clamp(11px, 1.6cqw, 18px);
+  transition: opacity 0.15s;
+}
+.shape-chip.busy { opacity: 0.45; }
+.shape-chip button {
+  border: 0; border-radius: 7px; background: transparent; color: #f3f5ff; font: inherit; font-weight: 700; cursor: pointer;
+  padding: 0.35em 0.7em; min-height: 2.2em; white-space: nowrap; touch-action: manipulation;
+}
+.shape-chip button small { font-weight: 500; opacity: 0.8; margin-left: 0.3em; }
+.shape-chip button[aria-pressed="true"] { background: #7dffb0; color: #10152a; }
+.shape-chip button.locked { opacity: 0.55; cursor: not-allowed; }
+.shape-chip.busy button { cursor: default; }
+.shape-chip button:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+.unlock { color: #ffe066; font-weight: 700; }
+
 .grade {
   position: absolute; left: 50%; top: 20%; transform: translate(-50%, 10px); opacity: 0; transition: opacity 0.15s, transform 0.15s;
   text-align: center; pointer-events: none; text-shadow: 0 3px 0 rgba(0, 0, 0, 0.35);
 }
 .grade.show { opacity: 1; transform: translate(-50%, 0); }
 .grade b { display: block; font-size: clamp(28px, 6cqw, 72px); font-weight: 900; }
-.grade span { font-size: clamp(12px, 2.1cqw, 24px); font-variant-numeric: tabular-nums; }
+.grade span { display: block; font-size: clamp(12px, 2.1cqw, 24px); font-variant-numeric: tabular-nums; }
 .grade.perfect b { color: #7dffb0; }
 .grade.good b { color: #ffe066; }
 .grade.sloppy b { color: #ffb066; }

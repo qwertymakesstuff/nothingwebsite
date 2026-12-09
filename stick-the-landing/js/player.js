@@ -10,23 +10,29 @@ import { landingOffset, gradeLanding, gradeLimits, trickScore } from './scoring.
 const DEG = Math.PI / 180;
 const wrap = a => { a = (a + Math.PI) % (2 * Math.PI); if (a < 0) a += 2 * Math.PI; return a - Math.PI; };
 
-// The trick for an objective's `trick` field (unknown or missing: the backflip).
+// The direction for an objective's `trick` field (unknown or missing: the backflip).
 export function trickFor(id) { return T.TRICKS[id] || T.TRICKS[T.DEFAULT_TRICK]; }
+// The shape for a player's choice (unknown or missing: the tuck).
+export function shapeFor(id) { return T.SHAPES[id] || T.SHAPES[T.DEFAULT_SHAPE]; }
+// What the HUD calls a direction x shape: "Tuck backflip", "Layout front flip".
+export const trickName = (trick, shape) => `${shape.name} ${trick.name.toLowerCase()}`;
 
-// The take-off for one objective: the trick's defaults from tuning.js, with any per-objective
-// overrides from the level data clamped to T.JUMP_LIMITS.
-export function jumpParams(over = {}, trick = trickFor()) {
+// The take-off for one objective: the direction's defaults from tuning.js, with any per-objective
+// overrides from the level data clamped to T.JUMP_LIMITS, then the shape's spin adjustment
+// (clamped again).
+export function jumpParams(over = {}, trick = trickFor(), shape = shapeFor()) {
   const clamp = (v, [lo, hi], d) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
   over = over || {};
+  const spin = clamp(over.spin, T.JUMP_LIMITS.spin, trick.jump.spin);
   return {
     vy: clamp(over.vy, T.JUMP_LIMITS.vy, trick.jump.vy),
     vx: clamp(over.vx, T.JUMP_LIMITS.vx, trick.jump.vx),
-    spin: clamp(over.spin, T.JUMP_LIMITS.spin, trick.jump.spin),
+    spin: shape.spinAdd ? clamp(spin + shape.spinAdd, T.JUMP_LIMITS.spin, spin) : spin,
   };
 }
 
 export class Player {
-  constructor(world, touching, spawn, facing, jump = undefined, trick = undefined) {
+  constructor(world, touching, spawn, facing, jump = undefined, trick = undefined, shape = undefined) {
     this.world = world;
     this.touching = touching;
     this.facing = facing;          // 1 = facing right
@@ -36,7 +42,8 @@ export class Player {
     this.spinDir = this.trick.spin * facing;
     this.travelDir = this.trick.travel * facing;
     this.body = new Ragdoll(world, spawn.x, spawn.y, facing);
-    this.jump = jumpParams(jump, this.trick);
+    this.jumpOver = jump;
+    this.setShape(shape, true);
     this.state = 'stand';
     this.time = 0;                 // seconds in the current state
     this.held = false;
@@ -46,6 +53,16 @@ export class Player {
     this.touchdown = null;         // { offset, grade, rotation } at the first foot touch
     this.lastOffset = null;
     this.events = [];
+  }
+
+  // The shape can change only while standing at the spawn (before the crouch). Returns whether
+  // it changed.
+  setShape(shape, force = false) {
+    if (!force && this.state !== 'stand') return false;
+    this.shape = typeof shape === 'object' && shape ? shape : shapeFor(shape);
+    this.jump = jumpParams(this.jumpOver, this.trick, this.shape);
+    this.name = trickName(this.trick, this.shape);
+    return true;
   }
 
   get torso() { return this.body.torso; }
@@ -125,7 +142,7 @@ export class Player {
     }
     switch (this.state) {
       case 'stand':
-        if (pressed) { this.go('crouch', 'Crouch'); ev({ type: 'crouch', trick: this.trick.id }); }
+        if (pressed) { this.go('crouch', 'Crouch'); ev({ type: 'crouch', trick: this.trick.id, shape: this.shape.id }); }
         break;
       case 'crouch':
         if (this.time >= T.CROUCH_TIME) {
@@ -136,21 +153,21 @@ export class Player {
           this.restTime = 0;
           this.body.addVelocity(this.travelDir * this.jump.vx, this.jump.vy);
           this.go('jump', this.trick.poses.jump);
-          ev({ type: 'takeoff', trick: this.trick.id });
+          ev({ type: 'takeoff', trick: this.trick.id, shape: this.shape.id });
         }
         break;
       case 'jump':
       case 'air': {
         this.airTime += dt;
         if (this.state === 'jump' && this.time >= T.JUMP_POSE_TIME) this.go('air');
-        if (this.state === 'air') this.body.setPose(held ? this.trick.poses.tuck : this.trick.poses.open);
+        if (this.state === 'air') this.body.setPose(held ? this.shape.pose : (this.shape.release || this.trick.poses.open));
         const hit = this.airTime > T.MIN_AIR_TIME ? this.torsoHit() : null;
         if (hit) { this.fail('crash', hit); break; }
         if (this.airTime > T.MIN_AIR_TIME && this.feetDown()) {
           const offset = landingOffset(this.tiltDeg());
-          const grade = gradeLanding(offset, gradeLimits(this.trick));
+          const grade = gradeLanding(offset, gradeLimits(this.trick, this.shape));
           this.lastOffset = offset;
-          this.touchdown = { offset, grade, rotation: this.rotation, trick: trickScore(this.rotation), trickId: this.trick.id };
+          this.touchdown = { offset, grade, rotation: this.rotation, trick: trickScore(this.rotation), trickId: this.trick.id, shape: this.shape.id };
           // how hard the feet came down (m/s, the hips' speed), for the landing sound only
           const v = this.body.parts.LowerTorso.getLinearVelocity();
           ev({ type: 'touchdown', ...this.touchdown, impact: Math.hypot(v.x, v.y) });

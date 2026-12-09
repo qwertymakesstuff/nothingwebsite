@@ -15,9 +15,13 @@
       <canvas id="view" aria-label="Stick the Landing game view"></canvas>
 
       <div id="hud" aria-live="off">
-        <div class="hud-left">
-          <div class="hud-item"><small>score</small><b id="score">0</b></div>
-          <div class="hud-item"><small>lives</small><b id="lives" class="lives">♥♥♥</b></div>
+        <div class="hud-col">
+          <div class="hud-left">
+            <div class="hud-item"><small>score</small><b id="score">0</b></div>
+            <div class="hud-item"><small>lives</small><b id="lives" class="lives">♥♥♥♥♥</b></div>
+          </div>
+          <!-- the shape chooser (Phase 4): tapping it never starts a flip; it only changes at a spawn -->
+          <div id="shape-chip" class="shape-chip" role="group" aria-label="Shape (Q / E or 1, 2, 3)"></div>
         </div>
         <div class="hud-item hud-objective"><small id="level-name">objective</small><b id="objective">1/3</b>
           <!-- which trick this objective wants: lit at the spawn and through the crouch -->
@@ -30,7 +34,7 @@
 
       <div id="trick" class="trick" aria-hidden="true"><b id="trick-points">0</b><span id="trick-deg">0°</span></div>
       <div id="grade" class="grade" aria-live="polite"></div>
-      <p id="hint" class="hint gone">Hold <kbd>Space</kbd>, click or touch to flip. Keep holding to tuck and spin faster;<br />let go to open up. Land on your feet in the <span class="zone-word">green zone</span>.</p>
+      <p id="hint" class="hint gone">Hold <kbd>Space</kbd>, click or touch to flip. Keep holding to tuck and spin faster; <br />let go to open up. Land on your feet in the <span class="zone-word">green zone</span>.</p>
       <pre id="debug" class="debug" hidden></pre>
 
     </div>
@@ -71,7 +75,7 @@
           <button id="btn-sound-pause" type="button" class="secondary sound-toggle" aria-pressed="true">Sound: on</button>
           <label class="volume">Volume <input id="volume-pause" type="range" min="0" max="100" step="5" value="60" aria-label="Volume" /></label>
         </div>
-        <p class="keys"><kbd>Space</kbd> / touch: flip &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>Esc</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>F1</kbd> debug</p>
+        <p class="keys"><kbd>Space</kbd> / touch: flip &nbsp; <kbd>Q</kbd> <kbd>E</kbd> / <kbd>1</kbd>–<kbd>3</kbd> shape &nbsp; <kbd>R</kbd> restart &nbsp; <kbd>Esc</kbd> pause &nbsp; <kbd>M</kbd> mute &nbsp; <kbd>F1</kbd> debug</p>
       </div>
     </section>
 
@@ -89,6 +93,7 @@
         <h2>Level complete</h2>
         <div id="complete-stars" class="stars big-stars" aria-label="0 of 3 stars"><span>★</span><span>★</span><span>★</span></div>
         <p id="complete-thresholds" class="keys thresholds"></p>
+        <p id="complete-unlock" class="unlock" hidden></p>
         <ul id="complete-list" class="results"></ul>
         <p class="big">Score <b id="complete-score">0</b></p>
         <p>Best <b id="complete-best">0</b> <span id="complete-new" class="new" hidden>new best!</span></p>

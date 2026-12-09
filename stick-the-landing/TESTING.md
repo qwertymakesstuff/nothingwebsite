@@ -86,5 +86,19 @@ clear the site's storage first, so you start from a fresh save.
       objective where you cannot tell why you failed, and any frame drops (Night City is the
       largest level).
 
+## 8. Shapes (Phase 4)
+
+- [ ] A fresh save: the chip under the score shows **Tuck** lit, **Pike 🔒 5★** and
+      **Layout 🔒 10★**. Tapping a locked shape, or pressing 2 / 3 / Q / E, changes nothing.
+- [ ] Tap **Pike** on the chip with a finger (once you have 5 stars): it lights, the cue reads
+      "Pike backflip", and the player does **not** crouch. A press anywhere else still flips.
+- [ ] Mid-flip the chip is dimmed and ignores taps and keys; it works again at the next spawn.
+- [ ] The level result that takes you past 5 (then 10) stars shows "New trick unlocked" once;
+      replaying a level never shows it again.
+- [ ] Reload: the chosen shape is still chosen. Stars and bests are unchanged.
+- [ ] Each shape, both directions: the pike folds at the hips with straight legs, the layout stays
+      straight. Does the layout feel worth choosing? Note where it cannot land (step-ups, the
+      3 m scaffold).
+
 Write down the device, OS and browser version for each run, and anything that differs from this
 list.

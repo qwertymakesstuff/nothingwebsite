@@ -27,13 +27,18 @@ export function gradeLanding(offsetDeg, limits = GRADE) {
   return 'sloppy';
 }
 
-// The grade limits for a trick: GRADE with the trick's own `grade` overrides (if any).
-export const gradeLimits = trick => (trick && trick.grade ? { ...GRADE, ...trick.grade } : GRADE);
+// The grade limits for a direction and a shape: GRADE, then the direction's own `grade`, then the
+// shape's `grade[direction]` (each only where given).
+export function gradeLimits(trick, shape) {
+  const t = trick && trick.grade, s = shape && shape.grade && trick && shape.grade[trick.id];
+  return t || s ? { ...GRADE, ...t, ...s } : GRADE;
+}
 
 export const multiplier = grade => MULTIPLIER[grade] ?? 0;
 
-export function landingPoints(rotationDeg, grade) {
-  return Math.round(trickScore(rotationDeg) * multiplier(grade));
+// Landing points = trick score x the grade's multiplier x the shape's multiplier.
+export function landingPoints(rotationDeg, grade, shapeMultiplier = 1) {
+  return Math.round(trickScore(rotationDeg) * multiplier(grade) * shapeMultiplier);
 }
 
 export const GRADE_LABEL = { perfect: 'Perfect!', good: 'Good', sloppy: 'Sloppy', fail: 'Wipeout' };
