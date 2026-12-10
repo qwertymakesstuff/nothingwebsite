@@ -8,6 +8,7 @@
 import { BEST_KEY, SAVE_KEY } from './config.js';
 import { LEVELS, starsFor } from './levels.js';
 import { SHAPES, SHAPE_ORDER } from './tuning.js';
+import { CAMPAIGN, worldOf } from './worlds.js';
 
 export const SAVE_VERSION = 2;
 
@@ -79,12 +80,24 @@ export function recordResult(storage, progress, level, score) {
 
 export const levelStars = (progress, id) => progress.levels[id]?.stars || 0;
 export const levelBest = (progress, id) => progress.levels[id]?.best || 0;
-// Level 1 is always open; each later level opens when the one before it has been completed.
-export const isUnlocked = (progress, i) => i === 0 || levelStars(progress, LEVELS[i - 1]?.id) >= 1;
+// Level 1 is always open; each later level opens when the one before it has been completed, and
+// a world's levels also need the world's total-star requirement (World 2: 10). i indexes CAMPAIGN
+// (World 1 first, so World 1's indexes are unchanged).
+export const isUnlocked = (progress, i) => !lockReason(progress, i);
+// Why level i is locked ({ level } = finish that level first, { stars } = earn that many stars
+// in total), or null when it is open. Both can apply; the level comes first.
+export function lockReason(progress, i) {
+  const lv = CAMPAIGN[i];
+  if (!lv) return { level: i };
+  if (i > 0 && levelStars(progress, CAMPAIGN[i - 1].id) < 1) return { level: i - 1 };
+  const need = worldOf(lv).stars;
+  if (totalStars(progress) < need) return { stars: need };
+  return null;
+}
 
 // Shape unlocks (Phase 4) are derived from the stars already saved, so they need no save data:
 // a player who already has enough stars has the shape at once.
-export const totalStars = progress => LEVELS.reduce((sum, lv) => sum + levelStars(progress, lv.id), 0);
+export const totalStars = progress => CAMPAIGN.reduce((sum, lv) => sum + levelStars(progress, lv.id), 0);
 export const shapeUnlocked = (progress, id) => !!SHAPES[id] && totalStars(progress) >= SHAPES[id].unlock;
 export const unlockedShapes = progress => SHAPE_ORDER.filter(id => shapeUnlocked(progress, id));
 // Shapes whose star requirement a result has just crossed (before < unlock <= after) and whose

@@ -792,7 +792,7 @@ test('without WebAudio (Node) every audio call is a silent no-op', () => {
   assert.equal(a.unlock(), false);
   for (const n of ['crouch', 'takeoff', 'land', 'impact', 'stars', 'select', 'nope']) assert.equal(a.play(n, {}), false);
   a.spin(20); a.setPaused(true); a.setHidden(true); a.configure({ sound: false, volume: 0.3 });
-  assert.deepEqual(a.stats(), { live: 0, made: 0, whoosh: false, state: 'none' });
+  assert.deepEqual(a.stats(), { live: 0, made: 0, whoosh: false, hum: false, state: 'none' });
 });
 
 // A minimal stand-in for the WebAudio API: enough to count nodes and end them.

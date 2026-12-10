@@ -33,6 +33,10 @@ function interp(body, alpha) {
   return { x: p.x + (c.x - p.x) * alpha, y: p.y + (c.y - p.y) * alpha, a: lerpAngle(p.a, c.a, alpha) };
 }
 
+// Looks for World 2's pieces in themes that do not set their own (solids.trampoline / mover).
+const TRAMPOLINE_LOOK = { fill: '#cfd6e3', edge: '#3d4b66', bed: '#1d2333' };
+const PLATFORM_LOOK = { fill: '#7f8aa0', edge: '#4c5568', pattern: 'girder', stripe: '#ffd23f' };
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -84,7 +88,7 @@ export class Renderer {
     let ty = p.y - 0.99 + CAMERA_OFFSET_Y;
     // Frame the landing zone too: lower the view until the zone's surface is in it, as long as
     // the player's head stays on screen (on a 4 m drop the zone would otherwise be out of sight).
-    const z = game.objective.finish;
+    const z = game.zone;
     ty = Math.max(Math.min(ty, z.y - 0.35 + VIEW_H / 2), p.y - 0.99 + 2.4 - VIEW_H / 2);
     const b = game.level.bounds;
     const clampX = x => Math.max(b.minX + VIEW_W / 2, Math.min(b.maxX - VIEW_W / 2, x));
@@ -120,6 +124,7 @@ export class Renderer {
     this.drawPits(game);
     this.drawZoneBack(game);
     this.drawLevel(game);
+    this.drawPlatforms(game, alpha);
     this.drawZone(game);
     for (const c of game.crates) if (c.isActive()) this.drawCrate(c, alpha);
     this.drawPlayer(game.player, alpha);
@@ -248,6 +253,7 @@ export class Renderer {
     const level = game.level, b = level.bounds;
     for (const t of level.terrain) {
       if (t.kind === 'ground') { this.drawGround(t, b); continue; }
+      if (t.kind === 'trampoline') { this.drawTrampoline(t, game); continue; }
       const st = theme.solids[t.kind] || theme.solids.box;
       if (t.points) {
         ctx.fillStyle = st.fill;
@@ -339,17 +345,84 @@ export class Renderer {
     }
   }
 
+  // A trampoline: a frame on legs and a bed that dips under the crouch and springs back after a
+  // take-off from it (drawing only: the body under it is a plain static box).
+  drawTrampoline(t, game) {
+    const { ctx } = this;
+    const st = this.theme.solids.trampoline || TRAMPOLINE_LOOK;
+    const top = t.y + t.h, p = game.player, sp = game.objective.spawn;
+    let dip = 0;
+    if (game.source === 'trampoline' && sp.x >= t.x && sp.x <= t.x + t.w) {
+      if (p.state === 'crouch') dip = 0.16 * Math.min(1, p.time / 0.12);
+      else if (p.state !== 'stand') { const u = p.airTime; dip = 0.2 * Math.exp(-5 * u) * Math.cos(16 * u); }
+    }
+    ctx.fillStyle = st.edge;
+    for (const x of [t.x + 0.12, t.x + t.w - 0.2]) ctx.fillRect(x, t.y, 0.08, t.h - 0.05);
+    ctx.fillRect(t.x + 0.12, t.y + 0.12, t.w - 0.24, 0.05);
+    ctx.fillStyle = st.fill;
+    ctx.fillRect(t.x, top - 0.12, 0.16, 0.12);
+    ctx.fillRect(t.x + t.w - 0.16, top - 0.12, 0.16, 0.12);
+    ctx.strokeStyle = st.bed;
+    ctx.lineWidth = 0.08;
+    ctx.beginPath();
+    ctx.moveTo(t.x + 0.12, top - 0.05);
+    ctx.quadraticCurveTo(t.x + t.w / 2, top - 0.05 - 2 * dip, t.x + t.w - 0.12, top - 0.05);
+    ctx.stroke();
+    // springs: short zigzags from the frame to the bed's ends
+    ctx.strokeStyle = st.fill;
+    ctx.lineWidth = 0.025;
+    for (const x of [t.x + 0.2, t.x + t.w - 0.2]) {
+      ctx.beginPath(); ctx.moveTo(x, top - 0.05);
+      for (let i = 1; i <= 4; i++) ctx.lineTo(x + (i % 2 ? 0.05 : -0.05) * Math.sign(t.x + t.w / 2 - x), top - 0.05 - i * 0.02);
+      ctx.stroke();
+    }
+  }
+
+  // Moving platforms: a faint line along each path, then the platform (interpolated like the
+  // player, since it moves).
+  drawPlatforms(game, alpha) {
+    if (!game.platforms.length) return;
+    const { ctx } = this;
+    const st = this.theme.solids.mover || PLATFORM_LOOK;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+    ctx.lineWidth = 0.04;
+    ctx.setLineDash([0.12, 0.14]);
+    for (const b of game.platforms) {
+      const d = b.getUserData().def, cy = d.h / 2;
+      const a = { x: d.x + d.w / 2, y: d.y + cy }, e = { x: d.to.x + d.w / 2, y: d.to.y + cy };
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(e.x, e.y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    for (const b of game.platforms) {
+      const d = b.getUserData().def;
+      for (const q of [{ x: d.x, y: d.y }, d.to]) { ctx.beginPath(); ctx.arc(q.x + d.w / 2, q.y + d.h / 2, 0.07, 0, Math.PI * 2); ctx.fill(); }
+    }
+    for (const b of game.platforms) {
+      const d = b.getUserData().def, p = interp(b, alpha);
+      this.drawBox({ x: p.x - d.w / 2, y: p.y - d.h / 2, w: d.w, h: d.h }, st);
+      // hazard stripes on the front edge
+      ctx.fillStyle = st.stripe || '#ffd23f';
+      for (let x = p.x - d.w / 2 + 0.1; x < p.x + d.w / 2 - 0.15; x += 0.4) ctx.fillRect(x, p.y - d.h / 2 + 0.06, 0.18, 0.06);
+    }
+  }
+
+  // The landing surface under x inside the zone: the zone's own floor when it rides a platform.
+  zoneSurface(game, z, x) {
+    return z.on ? z.y : surfaceY(game.level, x, z.y + z.h);
+  }
+
   // The zone's fill sits behind the terrain, so on a slope only the part above the surface shows.
   drawZoneBack(game) {
     const { ctx } = this;
-    const z = game.objective.finish;
+    const z = game.zone;
     ctx.fillStyle = COMMON.zone;
     ctx.fillRect(z.x, z.y, z.w, z.h);
   }
 
   drawZone(game) {
     const { ctx } = this;
-    const z = game.objective.finish, level = game.level;
+    const z = game.zone, surf = x => this.zoneSurface(game, z, x);
     const t = performance.now() / 1000;
     const top = z.y + z.h;
     ctx.strokeStyle = COMMON.zoneEdge;
@@ -357,20 +430,20 @@ export class Renderer {
     ctx.setLineDash([0.18, 0.12]);
     ctx.lineDashOffset = -t * 0.3;
     ctx.beginPath();
-    ctx.moveTo(z.x, surfaceY(level, z.x + 0.01, top) ?? z.y); ctx.lineTo(z.x, top); ctx.lineTo(z.x + z.w, top);
-    ctx.lineTo(z.x + z.w, surfaceY(level, z.x + z.w - 0.01, top) ?? z.y);
+    ctx.moveTo(z.x, surf(z.x + 0.01) ?? z.y); ctx.lineTo(z.x, top); ctx.lineTo(z.x + z.w, top);
+    ctx.lineTo(z.x + z.w, surf(z.x + z.w - 0.01) ?? z.y);
     ctx.stroke();
     ctx.setLineDash([]);
     // a bright line along the landing surface inside the zone
     ctx.lineWidth = 0.07;
     ctx.beginPath();
     for (let x = z.x, i = 0; x <= z.x + z.w + 1e-6; x += z.w / 24, i++) {
-      const y = (surfaceY(level, Math.min(x, z.x + z.w - 0.01), top) ?? z.y) + 0.015;
+      const y = (surf(Math.min(x, z.x + z.w - 0.01)) ?? z.y) + 0.015;
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
     ctx.stroke();
     // flag at the far end of the zone
-    const fx = z.x + z.w - 0.15, fy = surfaceY(level, fx, top) ?? z.y;
+    const fx = z.x + z.w - 0.15, fy = surf(fx) ?? z.y;
     ctx.fillStyle = COMMON.flagPole;
     ctx.fillRect(fx, fy, 0.05, 1.3);
     ctx.fillStyle = COMMON.zoneEdge;
@@ -483,7 +556,7 @@ export class Renderer {
       ctx.fillStyle = '#ff2bd6';
       ctx.fillRect(a.x - 0.02, a.y - 0.02, 0.04, 0.04);
     }
-    const z = game.objective.finish;
+    const z = game.zone;
     ctx.strokeStyle = '#ff9900';
     ctx.strokeRect(z.x, z.y, z.w, z.h);
   }

@@ -1,12 +1,17 @@
-// The planck.js world: static level geometry, loose crates, and contact bookkeeping that tells the
-// player which of its parts are touching the world (and, for the sound, how hard things hit).
+// The planck.js world: static level geometry, loose crates, moving platforms (Phase 5), and
+// contact bookkeeping that tells the player which of its parts are touching the world (and, for
+// the sound, how hard things hit).
 
 import { World, Vec2, Box, Edge, Polygon } from '../vendor/planck.mjs';
 import { GRAVITY, TICK, SUBSTEPS, VELOCITY_ITERATIONS, POSITION_ITERATIONS } from './config.js';
-import { FRICTION } from './tuning.js';
+import { FRICTION, GRAVITY_LIMITS, PLATFORM_MAX_SPEED } from './tuning.js';
 
-export function createWorld() {
-  const world = new World({ gravity: new Vec2(0, GRAVITY) });
+// gravity: the level's share of Earth gravity (Phase 5: 0.4-1.0, default 1). Only the world's
+// gravity changes; nothing else in the tuning scales with it.
+export const gravityScale = g => (Number.isFinite(g) ? Math.max(GRAVITY_LIMITS[0], Math.min(GRAVITY_LIMITS[1], g)) : 1);
+
+export function createWorld(gravity = 1) {
+  const world = new World({ gravity: new Vec2(0, GRAVITY * gravityScale(gravity)) });
   // touching[partName] = number of contacts between that part and non-player fixtures
   const touching = Object.create(null);
   // impacts: { speed, crate } for each new contact of a body part or crate with something else,
@@ -73,6 +78,55 @@ export function resetCrate(body) {
   body.setAngularVelocity(0);
   if (!body.isActive()) body.setActive(true);
   body.setAwake(true);
+}
+
+// ── Moving platforms (Phase 5) ────────────────────────────────────────────────
+// A platform { id, x, y, w, h, to: { x, y }, speed, pause } is a kinematic box that starts with its
+// bottom-left corner at (x, y), travels to `to` and back, forever: it waits `pause` s at each end
+// and moves with a smooth (half-cosine) speed profile whose top speed is `speed` m/s. Its
+// position is a pure function of the time since the objective's spawn (platformOffset), and the
+// body is moved only by setting its velocity each tick (drivePlatform), never by teleporting.
+// resetPlatform puts it back at the start on every respawn.
+export function platformCycle(p) {
+  const d = Math.hypot(p.to.x - p.x, p.to.y - p.y);
+  const speed = Math.min(Math.max(p.speed || 0, 0.05), PLATFORM_MAX_SPEED);   // clamped (tuning.js)
+  const move = d > 0 ? (Math.PI * d) / (2 * speed) : 0;      // s for one way at top speed `speed`
+  const pause = p.pause || 0;
+  return { d, move, pause, period: 2 * (move + pause) };
+}
+
+// Displacement { x, y } from the start at time t (s).
+export function platformOffset(p, t) {
+  const { move, pause, period } = platformCycle(p);
+  if (!period) return { x: 0, y: 0 };
+  let u = ((t % period) + period) % period, k;
+  if (u < pause) k = 0;
+  else if ((u -= pause) < move) k = (1 - Math.cos(Math.PI * u / move)) / 2;
+  else if ((u -= move) < pause) k = 1;
+  else { u -= pause; k = (1 + Math.cos(Math.PI * u / move)) / 2; }
+  return { x: (p.to.x - p.x) * k, y: (p.to.y - p.y) * k };
+}
+
+export function addPlatform(world, p) {
+  const body = world.createBody({ type: 'kinematic', position: new Vec2(p.x + p.w / 2, p.y + p.h / 2) });
+  body.createFixture(new Box(p.w / 2, p.h / 2), { friction: FRICTION.ground });
+  body.setUserData({ kind: 'platform', def: p });
+  return body;
+}
+
+export function resetPlatform(body) {
+  const p = body.getUserData().def;
+  body.setTransform(new Vec2(p.x + p.w / 2, p.y + p.h / 2), 0);
+  body.setLinearVelocity(new Vec2(0, 0));
+  body.setAngularVelocity(0);
+  body.setAwake(true);
+}
+
+// Sets the velocity that carries the platform to where it should be one tick after time t.
+// (Correcting toward the exact path each tick keeps it from drifting; it is still only a velocity.)
+export function drivePlatform(body, t, dt) {
+  const p = body.getUserData().def, o = platformOffset(p, t + dt), c = body.getPosition();
+  body.setLinearVelocity(new Vec2((p.x + p.w / 2 + o.x - c.x) / dt, (p.y + p.h / 2 + o.y - c.y) / dt));
 }
 
 // One 60 Hz tick: SUBSTEPS physics steps, calling before() ahead of each (to run the motors).

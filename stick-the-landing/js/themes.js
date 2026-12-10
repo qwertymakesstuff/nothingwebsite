@@ -15,6 +15,8 @@
 //   ground       fill, top strip colour and its height for terrain of kind 'ground'
 //   solids       per terrain kind: fill, edge, pattern ('planks', 'courses', 'bricks', 'girder',
 //                'ribs', 'slats', 'none'); unknown kinds use `box`
+//                World 2: `trampoline` { fill (frame), edge (legs), bed } and `mover` (moving
+//                platforms: a box look plus `stripe`); themes without them use render.js defaults
 //   crate, fence, zone, pit (the colour pits fade to; water: true draws a sea surface)
 
 export const THEMES = {
@@ -118,6 +120,107 @@ export const THEMES = {
     crate: { fill: '#8a7a5a', edge: '#4d4330' },
     fence: '#58607a',
     pit: '#03050d',
+  },
+  // ── World 2 ──
+  // A bounce park on a bright morning: mint sky, round hills, coloured trampoline beds.
+  park: {
+    sky: ['#4cc3d9', '#e6fff4'],
+    parallax: {
+      factor: 0.33, horizon: 0.6, seed: 21,
+      far: { shape: 'hills', color: '#9fd8c8', count: 22, spacing: 4.6, jitter: 2, w: [3.4, 3], h: [1.0, 1.4] },
+      near: { shape: 'hills', color: '#74c2a6', count: 18, spacing: 6, jitter: 2, w: [2.4, 2], h: [0.6, 0.9] },
+      sun: { x: 0.8, y: 0.18, r: 0.035, color: '#fff3b0' },
+    },
+    ground: { fill: '#4f6b4a', top: '#8fdc6a', topH: 0.12 },
+    solids: {
+      box: { fill: '#ff8a5b', edge: '#b04f2a', pattern: 'planks' },          // soft blocks
+      platform: { fill: '#5b8cff', edge: '#2f4fa8', pattern: 'courses' },
+      trampoline: { fill: '#e8eef8', edge: '#2f4fa8', bed: '#ff4f8b' },
+    },
+    crate: { fill: '#ffd36b', edge: '#a87b1e' },
+    fence: '#2f4fa8',
+    pit: '#1b2a24',
+  },
+
+  // A quarry in the late afternoon: ochre haze, cranes, rock shelves and girder lifts over pits.
+  quarry: {
+    sky: ['#d9774a', '#ffe0b0'],
+    parallax: {
+      factor: 0.3, horizon: -0.8, seed: 17,
+      far: { shape: 'hills', color: '#c98a60', count: 16, spacing: 7, jitter: 3, w: [5, 4], h: [1.6, 1.8] },
+      near: { shape: 'cranes', color: '#8a5236', count: 5, spacing: 16, h: [5, 2], scale: 0.5 },
+    },
+    ground: { fill: '#6d4b36', top: '#a27552', topH: 0.12 },
+    solids: {
+      box: { fill: '#8b8f96', edge: '#5a5e66', pattern: 'courses' },
+      platform: { fill: '#8b8f96', edge: '#5a5e66', pattern: 'courses' },
+      mover: { fill: '#e8b23a', edge: '#8f6512', pattern: 'girder', stripe: '#2b2b2b' },
+    },
+    crate: { fill: '#c49a5e', edge: '#6e4f26' },
+    fence: '#8f6512',
+    pit: '#24140c',
+  },
+
+  // A base on the moon: black sky full of stars, the earth low on the horizon, grey dust.
+  moon: {
+    sky: ['#02030a', '#1b2035'],
+    parallax: {
+      factor: 0.22, horizon: -1.2, seed: 29, starsky: true,
+      far: { shape: 'hills', color: '#3a3f4f', count: 16, spacing: 8, jitter: 3, w: [6, 4], h: [0.4, 0.5] },
+      near: { shape: 'hills', color: '#2a2f3e', count: 14, spacing: 7, jitter: 3, w: [3, 2], h: [0.25, 0.3] },
+      moon: { x: 0.22, y: 0.2, r: 0.05, color: '#5aa7ff' },
+    },
+    ground: { fill: '#55596a', top: '#a4a8b5', topH: 0.08 },
+    solids: {
+      box: { fill: '#c9ccd6', edge: '#7c8090', pattern: 'ribs' },           // modules
+      platform: { fill: '#c9ccd6', edge: '#7c8090', pattern: 'ribs' },
+      trampoline: { fill: '#c9ccd6', edge: '#4d5263', bed: '#38c0ff' },
+      mover: { fill: '#9aa0b4', edge: '#565c70', pattern: 'girder', stripe: '#38c0ff' },
+    },
+    crate: { fill: '#d8d2c0', edge: '#7c7464' },
+    fence: '#7c8090',
+    pit: '#000000',
+  },
+
+  // A circus tent in the evening: plum sky, striped tents, red and cream stands.
+  bigtop: {
+    sky: ['#3a1d4f', '#f08a7a'],
+    parallax: {
+      factor: 0.3, horizon: 0.2, seed: 33,
+      far: { shape: 'hills', color: '#6a3a6e', count: 14, spacing: 8, jitter: 3, w: [5, 3], h: [2.4, 1.4] },
+      near: { shape: 'blocks', color: '#4a2550', count: 14, spacing: 6, jitter: 2, w: [1.4, 1.2], h: [1.4, 1.6], lights: 'rgba(255, 210, 120, 0.4)', lit: 0.7, dark: 0.5 },
+    },
+    ground: { fill: '#5a3a2a', top: '#d9b26b', topH: 0.12 },            // sawdust ring
+    solids: {
+      box: { fill: '#d6363b', edge: '#7e1a1e', pattern: 'slats' },          // stands
+      platform: { fill: '#f2e6c9', edge: '#a8452f', pattern: 'bricks' },
+      trampoline: { fill: '#f2e6c9', edge: '#7e1a1e', bed: '#2b2140' },
+      mover: { fill: '#f2e6c9', edge: '#a8452f', pattern: 'courses', stripe: '#d6363b' },
+    },
+    crate: { fill: '#e0b050', edge: '#8a5a20' },
+    fence: '#7e1a1e',
+    pit: '#1a0d1f',
+  },
+
+  // A summit at dusk: the finale. Deep teal sky, a pale moon, snowy rock and steel.
+  summit: {
+    sky: ['#0d2a3f', '#8a7fb8'],
+    parallax: {
+      factor: 0.26, horizon: -1.5, seed: 41, starsky: true,
+      far: { shape: 'hills', color: '#2f4766', count: 12, spacing: 10, jitter: 4, w: [8, 5], h: [3.0, 2.0] },
+      near: { shape: 'hills', color: '#1f3149', count: 16, spacing: 7, jitter: 3, w: [4, 3], h: [1.4, 1.2] },
+      moon: { x: 0.72, y: 0.2, r: 0.04, color: '#f1eee0' },
+    },
+    ground: { fill: '#3b4658', top: '#e8eef5', topH: 0.12 },
+    solids: {
+      box: { fill: '#6b7890', edge: '#3b4658', pattern: 'courses' },
+      platform: { fill: '#6b7890', edge: '#3b4658', pattern: 'courses' },
+      trampoline: { fill: '#e8eef5', edge: '#3b4658', bed: '#ff7a3d' },
+      mover: { fill: '#c8d2e0', edge: '#5a6478', pattern: 'girder', stripe: '#ff7a3d' },
+    },
+    crate: { fill: '#b89a6a', edge: '#6a5434' },
+    fence: '#5a6478',
+    pit: '#060d18',
   },
 };
 

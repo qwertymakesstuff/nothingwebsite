@@ -216,6 +216,19 @@ export function surfaceY(level, x, below = Infinity) {
 
 export const levelIndex = id => LEVELS.findIndex(l => l.id === id);
 
+// Phase 5 helpers (used by every world).
+// The trampoline terrain piece the spawn stands on, or null.
+export function trampolineAt(level, spawn) {
+  return level.terrain.find(t => t.kind === 'trampoline' && !t.points && spawn.x >= t.x && spawn.x <= t.x + t.w && Math.abs(t.y + t.h - spawn.y) < 1e-6) || null;
+}
+// The shapes an objective allows: its `shapes` list (known ids only), else every shape.
+export function allowedShapes(objective, all) {
+  const list = Array.isArray(objective?.shapes) ? all.filter(id => objective.shapes.includes(id)) : [];
+  return list.length ? list : all;
+}
+// The required rotation as a flip count word for the HUD (700 = a double, 1060 = a triple).
+export const flipsWord = need => (need >= 1060 ? 'a triple' : need >= 700 ? 'a double' : null);
+
 // Stars for a completed level: 1 for finishing, 2 and 3 at the level's score thresholds.
 export function starsFor(level, score) {
   const [two, three] = level.stars;

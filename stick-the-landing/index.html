@@ -57,10 +57,12 @@
 
     <section id="screen-select" class="screen screen-menu" hidden>
       <div class="card select-card">
-        <h2>Levels</h2>
+        <h2>Levels <span id="total-stars" class="total-stars"></span></h2>
+        <div id="world-tabs" class="world-tabs" role="tablist" aria-label="Worlds"></div>
+        <p id="world-lock" class="world-lock" hidden></p>
         <ol id="level-list" class="level-list"></ol>
         <button id="btn-select-back" type="button" class="secondary">Back</button>
-        <p class="keys">Arrow keys to choose, <kbd>Enter</kbd> to play, <kbd>Esc</kbd> back</p>
+        <p class="keys">Arrow keys to choose, <kbd>Q</kbd> / <kbd>E</kbd> world, <kbd>Enter</kbd> to play, <kbd>Esc</kbd> back</p>
       </div>
     </section>
 

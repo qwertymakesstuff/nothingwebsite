@@ -1,24 +1,29 @@
 // Game rules for one level: objectives, score, lives and outcomes. Drives the physics at a fixed
 // 60 Hz tick. No DOM or canvas, so tests can run whole attempts in Node.
 
-import { createWorld, addTerrain, addWall, addCrate, resetCrate, stepWorld } from './physics.js';
+import { createWorld, addTerrain, addWall, addCrate, resetCrate, stepWorld, addPlatform, resetPlatform, drivePlatform } from './physics.js';
 import { Player } from './player.js';
-import { LEVELS } from './levels.js';
+import { LEVELS, trampolineAt, allowedShapes } from './levels.js';
 import { TICK, LIVES } from './config.js';
 import { landingPoints, multiplier } from './scoring.js';
-import { LIMP_TIME, RESULT_TIME, SHAPES, DEFAULT_SHAPE } from './tuning.js';
+import { LIMP_TIME, RESULT_TIME, SHAPES, SHAPE_ORDER, DEFAULT_SHAPE } from './tuning.js';
 
 export function insideZone(feet, z) {
   return feet.every(f => f.x >= z.x && f.x <= z.x + z.w && f.y >= z.y - 0.05 && f.y <= z.y + z.h);
 }
 
 export class Game {
-  // shape: the player's chosen shape id (see setShape); it carries across objectives
+  // shape: the player's chosen shape id (see setShape); it carries across objectives.
+  //   this.choice  the player's own choice
+  //   this.shape   the shape in play: the choice, unless the objective allows only other shapes
+  //                (Phase 5 `shapes`), then the first allowed one. The choice comes back at the
+  //                next objective that allows it.
   constructor({ level = LEVELS[0], lives = LIVES, shape = DEFAULT_SHAPE } = {}) {
     this.level = level;
     this.maxLives = lives;
-    this.shape = SHAPES[shape] ? shape : DEFAULT_SHAPE;
-    const { world, touching, impacts } = createWorld();
+    this.choice = SHAPES[shape] ? shape : DEFAULT_SHAPE;
+    this.shape = this.choice;
+    const { world, touching, impacts } = createWorld(level.gravity);
     this.world = world;
     this.touching = touching;
     this.impacts = impacts;
@@ -29,12 +34,28 @@ export class Game {
     addWall(world, b.minX, level.killY - 2, b.minX, b.maxY);
     addWall(world, b.maxX, level.killY - 2, b.maxX, b.maxY);
     this.crates = level.crates.map(c => addCrate(world, c));
+    this.platforms = (level.platforms || []).map(p => addPlatform(world, p));
     this.player = null;
     this.events = [];
     this.restartLevel();
   }
 
   get objective() { return this.level.objectives[this.index]; }
+  // The shapes the current objective allows (every shape unless it has a `shapes` list).
+  get allowedShapes() { return allowedShapes(this.objective, SHAPE_ORDER); }
+  get restricted() { return this.allowedShapes.length < SHAPE_ORDER.length; }
+  // The platform body with this id, or null.
+  platform(id) { return this.platforms.find(b => b.getUserData().def.id === id) || null; }
+  // The finish zone now: a zone with `on: <platform id>` rides on that platform (it is given at the
+  // platform's start position and moves with it), so the landing is judged in the platform's frame.
+  get zone() {
+    const z = this.objective.finish;
+    if (!z.on) return z;
+    const b = this.platform(z.on);
+    if (!b) return z;
+    const p = b.getUserData().def, c = b.getPosition();
+    return { ...z, x: z.x + c.x - (p.x + p.w / 2), y: z.y + c.y - (p.y + p.h / 2) };
+  }
   get objectiveCount() { return this.level.objectives.length; }
 
   restartLevel() {
@@ -47,14 +68,20 @@ export class Game {
     this.spawn();
   }
 
-  // Puts the player back at the current objective's spawn and resets the crates.
+  // Puts the player back at the current objective's spawn and resets the crates and platforms
+  // (the only bodies ever moved by hand, and only here).
   spawn() {
     if (this.player) this.player.destroy();
     for (const k of Object.keys(this.touching)) delete this.touching[k];
     this.impacts.length = 0;
     for (const c of this.crates) resetCrate(c);
+    for (const p of this.platforms) resetPlatform(p);
+    this.clock = 0;               // ticks since this spawn: the platforms' time
     const o = this.objective;
-    this.player = new Player(this.world, this.touching, o.spawn, o.facing, o.jump, o.trick, this.shape);
+    const allowed = this.allowedShapes;
+    this.shape = allowed.includes(this.choice) ? this.choice : allowed[0];
+    this.source = trampolineAt(this.level, o.spawn) ? 'trampoline' : 'ground';
+    this.player = new Player(this.world, this.touching, o.spawn, o.facing, o.jump, o.trick, this.shape, this.source);
     this.pending = null;
     this.message = null;
     this.prevHeld = true;         // a button already down at spawn must be released first
@@ -66,11 +93,14 @@ export class Game {
   // pending (not during a result or a reset).
   get canChangeShape() { return this.phase === 'play' && !this.pending && this.player.state === 'stand'; }
 
-  // Chooses the shape for this and later objectives. Only at the spawn; returns whether it changed.
+  // Chooses the shape. Only at the spawn and only a shape the objective allows; returns whether it
+  // changed. At an unrestricted objective it is also the player's choice for later objectives; at
+  // a restricted one it lasts for this objective only.
   // (Unlocks are checked by the caller: the game itself knows nothing about saved stars.)
   setShape(id) {
-    if (!SHAPES[id] || id === this.shape || !this.canChangeShape) return false;
+    if (!SHAPES[id] || id === this.shape || !this.canChangeShape || !this.allowedShapes.includes(id)) return false;
     this.shape = id;
+    if (!this.restricted) this.choice = id;
     return this.player.setShape(id);
   }
 
@@ -83,7 +113,7 @@ export class Game {
 
   snapshot() {
     for (let b = this.world.getBodyList(); b; b = b.getNext()) {
-      if (!b.isDynamic()) continue;
+      if (b.isStatic()) continue;
       const u = b.getUserData();
       const p = b.getPosition();
       u.prev = u.cur || { x: p.x, y: p.y, a: b.getAngle() };
@@ -98,7 +128,9 @@ export class Game {
     this.prevHeld = held;
     this.tick++;
     const pl = this.player;
+    for (const p of this.platforms) drivePlatform(p, this.clock * TICK, TICK);
     stepWorld(this.world, () => pl.prePhysics());
+    this.clock++;
     pl.update(TICK, held, pressed && this.phase === 'play' && !this.pending);
     // falling into a pit: below killY is a fail (limp, then a life is lost and the objective resets)
     if (pl.state !== 'limp' && pl.torso.getPosition().y < this.level.killY) pl.fail('pit');
@@ -125,17 +157,18 @@ export class Game {
     this.emit(e);
     if (e.type === 'landed') {
       const need = this.objective.minRotation || 0;
-      if (insideZone(e.feet, this.objective.finish) && e.rotation < need) {
+      const zone = this.zone;
+      if (insideZone(e.feet, zone) && e.rotation < need) {
         // in the zone but not enough rotation (e.g. a single where a double is required)
         this.emit({ type: 'short', need, rotation: e.rotation });
         this.message = { kind: 'short', need };
         this.later(RESULT_TIME, () => this.spawn());
-      } else if (insideZone(e.feet, this.objective.finish)) {
+      } else if (insideZone(e.feet, zone)) {
         const pl = this.player, shapeMult = pl.shape.multiplier;
         const points = landingPoints(e.rotation, e.grade, shapeMult);
         this.score += points;
         this.results.push({ objective: this.index, grade: e.grade, rotation: e.rotation, points, trick: pl.trick.id, shape: pl.shape.id, name: pl.name });
-        this.emit({ type: 'complete', grade: e.grade, points, trick: e.trick, mult: multiplier(e.grade), shapeMult, name: pl.name, shape: pl.shape.id });
+        this.emit({ type: 'complete', grade: e.grade, points, trick: e.trick, rotation: e.rotation, mult: multiplier(e.grade), shapeMult, name: pl.name, shape: pl.shape.id });
         this.message = { kind: 'grade', grade: e.grade, points };
         this.later(RESULT_TIME, () => {
           if (this.index + 1 >= this.objectiveCount) { this.phase = 'complete'; this.emit({ type: 'levelComplete', score: this.score }); }

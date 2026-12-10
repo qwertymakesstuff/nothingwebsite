@@ -19,20 +19,23 @@ export const trickName = (trick, shape) => `${shape.name} ${trick.name.toLowerCa
 
 // The take-off for one objective: the direction's defaults from tuning.js, with any per-objective
 // overrides from the level data clamped to T.JUMP_LIMITS, then the shape's spin adjustment
-// (clamped again).
-export function jumpParams(over = {}, trick = trickFor(), shape = shapeFor()) {
+// (clamped again). source 'trampoline' (Phase 5: the spawn stands on a trampoline bed) takes
+// vy from T.TRAMPOLINE instead; vx and spin are the same either way.
+export function jumpParams(over = {}, trick = trickFor(), shape = shapeFor(), source = 'ground') {
   const clamp = (v, [lo, hi], d) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
   over = over || {};
   const spin = clamp(over.spin, T.JUMP_LIMITS.spin, trick.jump.spin);
+  const bed = source === 'trampoline';
   return {
-    vy: clamp(over.vy, T.JUMP_LIMITS.vy, trick.jump.vy),
+    vy: bed ? clamp(over.vy, T.TRAMPOLINE.limits.vy, T.TRAMPOLINE.vy) : clamp(over.vy, T.JUMP_LIMITS.vy, trick.jump.vy),
     vx: clamp(over.vx, T.JUMP_LIMITS.vx, trick.jump.vx),
     spin: shape.spinAdd ? clamp(spin + shape.spinAdd, T.JUMP_LIMITS.spin, spin) : spin,
   };
 }
 
 export class Player {
-  constructor(world, touching, spawn, facing, jump = undefined, trick = undefined, shape = undefined) {
+  // source: 'ground' or 'trampoline' (what the take-off pushes off; see jumpParams)
+  constructor(world, touching, spawn, facing, jump = undefined, trick = undefined, shape = undefined, source = 'ground') {
     this.world = world;
     this.touching = touching;
     this.facing = facing;          // 1 = facing right
@@ -43,6 +46,7 @@ export class Player {
     this.travelDir = this.trick.travel * facing;
     this.body = new Ragdoll(world, spawn.x, spawn.y, facing);
     this.jumpOver = jump;
+    this.source = source;
     this.setShape(shape, true);
     this.state = 'stand';
     this.time = 0;                 // seconds in the current state
@@ -60,7 +64,7 @@ export class Player {
   setShape(shape, force = false) {
     if (!force && this.state !== 'stand') return false;
     this.shape = typeof shape === 'object' && shape ? shape : shapeFor(shape);
-    this.jump = jumpParams(this.jumpOver, this.trick, this.shape);
+    this.jump = jumpParams(this.jumpOver, this.trick, this.shape, this.source);
     this.name = trickName(this.trick, this.shape);
     return true;
   }
@@ -153,7 +157,7 @@ export class Player {
           this.restTime = 0;
           this.body.addVelocity(this.travelDir * this.jump.vx, this.jump.vy);
           this.go('jump', this.trick.poses.jump);
-          ev({ type: 'takeoff', trick: this.trick.id, shape: this.shape.id });
+          ev({ type: 'takeoff', trick: this.trick.id, shape: this.shape.id, source: this.source });
         }
         break;
       case 'jump':

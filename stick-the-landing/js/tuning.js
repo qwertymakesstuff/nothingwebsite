@@ -137,6 +137,17 @@ export const JUMP_LIMITS = {
   spin: [35, 75],     // N·m·s (doubles need 55-72 since Phase 3's looser tuck)
 };
 
+// ── Phase 5: trampolines, platforms, gravity ──────────────────────────────────
+// An objective whose spawn stands on a terrain piece of kind 'trampoline' takes off from the bed:
+// the same velocity change as any take-off, with a higher default `vy` and its own vy range (an
+// objective's jump.vy is clamped to TRAMPOLINE.vy instead of JUMP_LIMITS.vy; vx and spin keep
+// JUMP_LIMITS). Set by measurement: see HANDOFF.md.
+export const TRAMPOLINE = { vy: 8.0, limits: { vy: [6.6, 9.0] } };
+// Moving platforms: top speed allowed in level data (m/s).
+export const PLATFORM_MAX_SPEED = 1.5;
+// A level's `gravity` (share of Earth gravity) is clamped to this range.
+export const GRAVITY_LIMITS = [0.4, 1.0];
+
 // ── Landing ───────────────────────────────────────────────────────────────────
 // Landing grade from the torso's angle when the first foot touches (degrees from upright;
 // positive = over-rotated, negative = under-rotated). Boundaries are inclusive.

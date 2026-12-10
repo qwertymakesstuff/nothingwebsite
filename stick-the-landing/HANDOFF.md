@@ -1,11 +1,179 @@
-# Stick the Landing: handoff (after Phase 4: shapes)
+# Stick the Landing: handoff (after Phase 5: World 2)
 
 Phase 1 built the ragdoll and one level; Phase 2 the five-level campaign, stars and the v2 save;
-Phase 3 fairer timing, the front flip and sound (committed, live on `main`). Phase 4 adds the pike
-and the layout as player-chosen shapes, and raises the lives from 3 to 5. Phase 4 is uncommitted on
-branch `claude/stick-the-landing-phase4` (from `main` at 3c02734).
+Phase 3 fairer timing, the front flip and sound (committed, live on `main` at 3c02734). Phase 4
+added the pike and layout shapes and five lives (committed as 6921846 on
+`claude/stick-the-landing-phase4`, pushed to `claude/nice-pasteur-ft6e3g`; not on `main`).
+Phase 5 adds World 2 (levels 6-10) with trampolines, moving platforms, low gravity and
+objectives that allow only some shapes. Phase 5 is uncommitted on branch
+`claude/stick-the-landing-phase5` (made from 6921846).
 
-## Phase 4 summary
+## Phase 5 summary
+
+### World model
+- `js/worlds.js`: `WORLDS = [{ id: 1, levels: LEVELS, stars: 0 }, { id: 2, levels: WORLD2, stars: 10 }]`
+  and `CAMPAIGN` (every level, World 1 first). `LEVELS` (levels.js) is still World 1 only, so
+  World 1's data and every Phase 4 test are untouched.
+- Unlocks (`save.js lockReason`): level n+1 needs level n with 1+ star; a world's first level
+  also needs the world's `stars` in total. `totalStars` counts every level (shape unlocks stay at
+  5 and 10 stars). The reason is returned (`{ level }` / `{ stars }`) and shown on the select.
+- Level select: one world at a time with tabs (click / tap, or `Q` / `E`, no wrapping), stars
+  per world and in total (x / 30), and a lock line under the tabs while a world is shut.
+- The progress save is unchanged (v2, `{ best, stars }` per level id). No new settings.
+
+### Trampolines
+- Terrain `kind: 'trampoline'`: an ordinary static box. An objective whose spawn stands on a bed
+  (`trampolineAt`) takes off with `source: 'trampoline'`: `jumpParams` uses `TRAMPOLINE.vy` (8.0)
+  and clamps `jump.vy` to `TRAMPOLINE.limits.vy` [6.6, 9.0]; vx and spin keep `JUMP_LIMITS`. It
+  is the same one velocity change at take-off as from the ground: nothing else is added.
+- A bed is never a landing zone (the tests check). **Choice:** a body that comes down on a bed in
+  the air treats it as solid ground (it is a plain box); there is no bounce on landing.
+- Drawn as a frame, legs, springs and a bed line that dips during the crouch and springs back
+  (a damped wobble over the first ~0.5 s of flight); a "boing" plays on a bed take-off. Drawing
+  only: the body never moves.
+- Measured: from a bed at the default 8 m/s a tuck reaches 660° at most, so no default double.
+
+### Moving platforms
+- `level.platforms: [{ id, x, y, w, h, to: { x, y }, speed, pause }]` (x, y = bottom-left).
+  A kinematic box going to `to` and back on a half-cosine speed profile with top speed `speed`
+  (clamped to `PLATFORM_MAX_SPEED` 1.5 m/s) and `pause` s at each end.
+- Its position is a pure function of `game.clock` (ticks since the spawn). Each tick, before the
+  physics step, `drivePlatform` sets the velocity that carries it to the path point one tick
+  later. It is never teleported, except `resetPlatform` on every spawn / respawn (with the clock
+  back to 0). The tests check that every platform is on its path every tick, under the speed
+  limit, and runs identically twice.
+- `finish.on: '<id>'`: the zone is given at the platform's start and `game.zone` moves it with
+  the platform, so the landing is judged in the platform's frame. Every spawn is on static ground.
+- A faint dashed path line with dots at its ends, hazard stripes on the deck, and a motor hum
+  (`audio.hum`, game bus, stops when paused / hidden / muted) scaled by the speed of a platform
+  within ~20 m.
+- The balance assist is unchanged; landings on moving platforms survived in every measured window
+  (up to 1.3 m/s).
+
+### Gravity
+- `level.gravity` (default 1): `createWorld` scales `GRAVITY`, clamped to `GRAVITY_LIMITS`
+  [0.4, 1.0]. Moon Base 0.5, The Summit 0.8; World 1 is unchanged (tested).
+- `AIR_TIMEOUT` (4 s) is untouched; the longest Moon flight (vy 6.6) is about 2.7 s.
+- Rotation of 1060°+ is a triple: objective text "(triple!)", "Not enough spin … needs a triple",
+  and the popup tag "Triple!" (1420°+ "Quadruple!"). The trick score is linear (3,000 per 1080°).
+
+### Shape restrictions
+- `objective.shapes: ['pike']` (or several). `game.choice` is the player's own shape, `game.shape`
+  the one in play: the choice if allowed, else the first allowed one. `setShape` accepts only
+  allowed shapes and only updates `choice` (and main.js only saves `settings.shape`) at an
+  unrestricted objective, so the player's own shape comes back at the next free objective.
+- The chip hides shapes that are not allowed; the cue reads "Pike backflip · Pike only".
+- 3 pike-only objectives (Big Top 1 and 3, The Summit 3) and 2 layout-only (Big Top 2 and 4).
+
+### Levels and windows
+Holds in ticks from the press (60 Hz), from `tools/solve.mjs` / the tests' tables: window
+(P = Perfect run). Timed objectives (zone on a platform): the window at the best press tick, the
+press tick, and the run of press ticks (step 3-6 grid) whose windows are all 8+ ticks.
+
+| Level | Objective | Tuck | Pike | Layout |
+| --- | --- | --- | --- | --- |
+| 6 Bounce Park | First bounce | 43-54 (12) P47-52 | 39-50 (12) P43-48 | — |
+| | Bounce up (1.2 m block) | 48-59 (12) P52-57 | 45-56 (12) P49-53 | 1-23, no P |
+| | Front bounce (vx 2.0) | 38-49 (12) P43-48 | 26-41 (16) P34-40 | — |
+| | Bounce double (vy 9, spin 60) | 85-94 (10) P88-92 | 89-99 (11) P92-97 | — |
+| 7 The Quarry | Catch the ferry (1.0 m/s) | 58-70 (13) P63-68 @31, presses 1-52 | 56-67 (12) P60-65 @7, 1-49 | n/m |
+| | Going up (lift, 0.8 m/s) | 63-76 (14) P68-74 @217, 1-355 | 60-72 (13) P64-70 @217, 25-349 | n/m |
+| | Head to head (cart, 1.3 m/s) | 58-69 (12) P62-67 @157, 139-175 | 55-65 (11) P58-64 @157, 145-169 | n/m |
+| 8 Moon Base (0.5 g) | One small step (vy 4.8, spin 35) | 57-72 (16) P63-69 | 49-62 (14) P53-60 | — |
+| | Moon double | 110-121 (12) P113-119 | 108-119 (12) P111-117 | 155-161, no P |
+| | Front double | **104-111 (8) P104-109** | 100-108 (9) P100-107 | — |
+| | Big air (triple; vy 6.6, spin 75) | triple 100-108 (9) P102-106; quadruple 163-173 (11) P167-172 | 135-145 (11) P138-143 | — |
+| 9 Big Top | Pike in the ring (pike only) | — | 55-65 (11) P59-64 | — |
+| | Layout off the stand (layout only) | — | — | 1-46 (46) P1-41 |
+| | Pike bounce double (pike only) | — | 89-99 (11) P92-97 | — |
+| | Layout in the ring (layout only) | — | — | 52-87 (36) P70-82 |
+| 10 The Summit (0.8 g) | Bounce single (vx 1.6) | 28-40 single, 109-121 (13) P113-119 double | 22-35 (14) P24-32 | — |
+| | Last ferry | 52-64 (13) P56-62 @55, 1-91 | 49-60 (12) P52-58 @43, 1-91 | — |
+| | Pike off the peak (pike only) | — | 87-97 (11) P90-95 | — |
+| | Summit double (vy 8.4, spin 55) | 83-91 (9) P85-89 | 85-95 (11) P88-93 | 150-159, no P (probe) |
+
+Targets met: every tuck single 12+ / 5+ P, pike single 10+ / 4+, doubles and the triple 8+ / 3+,
+layout-only 8+ / 3+, every timed objective 10+ press ticks at 8+ ticks. "—" = not allowed or not
+needed; "n/m" = not measured; the layout has no target on unrestricted objectives and cannot land
+most of World 2 from a bed. The tightest is the Moon front double: exactly 8 ticks (tuck).
+
+### Stars (derived as in World 1; README)
+two = Σ lowest Good of each objective's window; three = 90 % of Σ lowest Perfect of its best
+window; both rounded down to 100. Tuck, or the first allowed shape; a timed objective at its best
+press.
+
+| Level | ★★ | ★★★ | most possible |
+| --- | --- | --- | --- |
+| Bounce Park | 7,200 | 8,800 | 10,332 |
+| The Quarry | 4,300 | 5,300 | 6,336 |
+| Moon Base | 11,800 | 16,000 | 18,328 |
+| Big Top | 8,500 | 10,300 | 12,135 |
+| The Summit | 9,000 | 12,800 | 14,834 |
+
+The Moon Base's best window on Big air is the tuck quadruple, so three stars there want it (or
+everything else near its best: the other three at their best plus a Perfect triple is 16,312).
+
+### Tests and checks (Phase 5)
+- `node --test tests/music/*.test.mjs`: **813 / 813 pass** (798 before + 15 new), 72 s.
+  `stick-the-landing.test.mjs` 52 tests about 57 s (one assertion updated: `audio.stats()` now
+  includes `hum`); `stick-the-landing-world2.test.mjs` 15 tests about 39 s.
+- World 1 unchanged after the refactor: solver output for all five levels and all three shapes was
+  identical to Phase 4 (before the UI work); the pinned World 1 windows still pass (±1 tick).
+- Headless Chromium (Playwright), with a save that has World 1 done and 10 stars: all 19 World 2
+  objectives played in order by holding Space for the measured hold at the measured press tick
+  (timed against the game's clock): every landing Perfect, every level 3 stars, no page errors.
+  Big Top kept the saved shape (layout) through its restricted objectives and The Summit's first
+  objective came back to it.
+- A fresh save: the World 2 tab shows every level locked and "World 2 opens after level 5 is
+  finished and with 10 ★ in total (you have 0)"; a click on a locked level does nothing. With
+  World 1 done at 5 stars: "Needs 10 ★ in total".
+- A pit fall from a platform: tested in Node (a late press at the ferry: `fail` / `pit`, −1 life,
+  the ferry restarts its cycle).
+- iPhone 13 emulation, by touch: tabs switch worlds, a tap on a level plays it; portrait and
+  landscape selects fit.
+- Screenshots (session scratchpad, not in the repo): each new theme at its first spawn, a bed
+  crouch and launch, a ferry landing, a quadruple and a pike triple popup, the restricted chip,
+  the two-world select (desktop, fresh save, 5 stars, phone portrait and landscape).
+- Not done: a real phone, other browsers, listening to the sound (the boing and hum were checked
+  only against the stand-in WebAudio: they play, stop and release their nodes).
+
+### Feel, honestly (from numbers and scripted play, not by hand)
+- Trampolines feel like the ground with more air: the same 12-tick singles, a little later.
+- Platforms add a second timing: when to press. The ferry and lift are forgiving (50-350 press
+  ticks); the cart coming toward you is the tightest press (about 0.4-0.6 s of good presses).
+- The Moon is slow and floaty; holds are long (110-170 ticks), which is a different rhythm.
+- Hardest objective: the Moon front double (8 ticks, the minimum) and the Moon triple for the
+  tuck (9 ticks, 5 Perfect); the cart is the hardest press.
+- Easiest: Big Top's "Layout off the stand" lands from a tap (46 ticks).
+
+### Known issues (Phase 5)
+- The layout cannot land most unrestricted World 2 objectives (no target; reported above).
+- A tap (very short hold) from a bed still flips once (the spin is set at take-off) and lands
+  Sloppy on a few objectives (pike front bounce 1-21, Summit bounce single 1-19).
+- The Moon front double is exactly at the 8-tick target: a 1-tick drift fails the tests.
+- The Game reuses one world across spawns; the solver uses a fresh one. Platforms and crates are
+  reset on spawn, and the scripted browser run matched the solver, but the caveat stands.
+- The chip and cue are read by the HUD each frame; nothing else limits shapes, so an objective
+  allowing a locked shape would still play it (no World 2 objective can: it needs 10 stars).
+
+### What Phase 6 needs
+- **Tutorial and practice mode:** a guided first level (press, hold, release prompts from the
+  player state) and a practice toggle that replays one objective without lives (Game already has
+  `restartObjective`; lives would need a flag).
+- **Streak bonus:** consecutive Perfects could multiply points; the results list already keeps
+  grades per objective. Stars must be re-derived if the bonus counts toward them.
+- **Lives bonus:** points for lives left at the level end, shown on the result screen; again
+  re-derive stars or exclude the bonus from them.
+- **Outfits:** colours are in `render.js` (`PART_COLORS`); unlocks could follow the stars like
+  shapes, saved in the settings key (not the progress save).
+- **Stats screen:** flips, Perfects, best rotation; needs a new sanitized settings or stats key
+  (keep the progress save v2).
+- **Portrait camera:** the frame is 16:9 with bands; portrait phones would want a taller view
+  (`VIEW_W` / `VIEW_H` in config.js and the camera framing in `render.js`).
+
+---
+
+## Phase 4 record
 
 ### Shape model
 A trick in play is a **direction** (`TRICKS`: back / front, set by the objective) times a
@@ -592,34 +760,41 @@ vendored, was removed (402,646 → 402,610 bytes). License: `vendor/planck-LICEN
 
 ## Release status
 
-Phases 1-3 are committed (3c02734) and live on `main`. **Phase 4 is uncommitted** on
-`claude/stick-the-landing-phase4`: nothing committed, pushed or merged; no zips, release or deploy.
+Phases 1-3 are committed (3c02734) and live on `main`. Phase 4 is committed (6921846) on
+`claude/stick-the-landing-phase4` and pushed to `claude/nice-pasteur-ft6e3g`, not merged.
+**Phase 5 is uncommitted** on `claude/stick-the-landing-phase5`: nothing committed, pushed or
+merged; no zips, release or deploy.
 
-**Phase 4 changed (no files added or removed, so `offline-files.json` is unchanged):**
+**Phase 5 changed:**
 - `stick-the-landing/`:
+  - new: `js/world2.js`, `js/worlds.js`
   - `index.html`, `css/style.css`, `README.md`, `HANDOFF.md`, `TESTING.md`
-  - `js/`: `config.js`, `game.js`, `hud.js`, `input.js`, `main.js`, `player.js`, `save.js`,
-    `scoring.js`, `settings.js`, `tuning.js`
+  - `js/`: `audio.js`, `game.js`, `hud.js`, `levels.js`, `main.js`, `physics.js`, `player.js`,
+    `render.js`, `save.js`, `themes.js`, `tuning.js`
   - `tools/solve.mjs`
-- `tests/music/stick-the-landing.test.mjs`
-- `play/public/games.json`, `pages.html`: the description line ("hold to spin in a tuck, pike or
-  layout").
+- `tests/music/stick-the-landing-world2.test.mjs` (new), `tests/music/stick-the-landing.test.mjs`
+  (the audio stats assertion)
+- `play/public/games.json`, `pages.html`: the description line (two worlds, trampolines, moving
+  platforms, low gravity)
+- `offline-files.json`: regenerated (+ `js/world2.js`, `js/worlds.js`)
 
 **Proposed commit message:**
 
 ```
-Stick the Landing: pike and layout shapes, five lives
+Stick the Landing: World 2 (trampolines, moving platforms, low gravity)
 
-The player now chooses the shape held in the air: tuck (unchanged),
-pike (unlocks at 5 stars, x1.1) or layout (10 stars, x1.25). Shapes are
-data (SHAPES in tuning.js) built from the same motors and take-off.
+Five new levels behind 10 stars, in a second world on the level select
+(tabs, Q/E, per-world and total stars, the lock reason shown).
 
-- Q/E or 1-3, or a HUD chip (never starts a flip), only at a spawn;
-  the choice and seen unlock notices live in the sanitized settings key
-- Unlocks derived from saved stars; progress save unchanged (v2)
-- Trick names, multipliers in the popup, tricks in the results list
-- Pike back landings fail past 30 deg under (measured, 90% rule)
-- Solver takes --shape; tests pin pike and layout windows
-- Lives 3 -> 5
-- Known: the layout misses its timing targets on 4 objectives
+- Trampolines: a bed take-off at 8 m/s (6.6-9 allowed), drawn with a
+  dip and spring, and a boing; never a landing zone
+- Moving platforms: kinematic, moved only by velocity on a fixed path,
+  reset on every respawn; zones can ride them; a path line and a hum
+- Per-level gravity (0.4-1): Moon Base at half gravity, with triples
+  ("Triple!" / "Quadruple!" in the popup)
+- Objectives can allow only some shapes; the chip and cue show it and
+  the player's own shape comes back after
+- Solver sweeps the press tick on platform objectives; every World 2
+  objective meets the window targets; stars derived as in World 1
+- Progress save unchanged (v2); World 1 data and windows unchanged
 ```

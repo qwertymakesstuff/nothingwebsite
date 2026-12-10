@@ -1,6 +1,6 @@
 # Stick the Landing (`/stick-the-landing/`)
 
-A one-button physics game about backflips and front flips, in five levels. A ragdoll of 16 rigid
+A one-button physics game about backflips and front flips, in two worlds of five levels. A ragdoll of 16 rigid
 parts and 15 motorised hinges jumps, spins and has to land on its feet inside a green zone. The
 flip is not animated: joint motors pull the body into poses, a torque on the torso starts the spin,
 and tucking or opening up changes how fast it turns. Plain HTML, CSS and ES modules, no build step.
@@ -43,6 +43,13 @@ and the site listings.
   `F1` shows the debug overlay (state, rotation, angular velocity, landing angle, contacts,
   collider outlines).
 
+**World 2** adds:
+- **trampolines**: a take-off from a bed goes up at 8 m/s instead of 6;
+- **moving platforms**: when you press matters as well as how long you hold;
+- **low gravity** on the Moon Base (half), where a triple is possible;
+- **objectives that allow only some shapes** (e.g. "Pike only" by the trick name). The chip shows
+  only the allowed shapes, and your own choice comes back at the next objective that allows it.
+
 The timing: on flat ground a single lands over about 12 hold lengths (ticks of 1/60 s, counted from
 the press) with about 5 of them Perfect; a required double over about 8, 3–5 of them Perfect.
 
@@ -53,8 +60,9 @@ follows how fast the body spins, a landing thud scaled by how hard the feet come
 for Perfect (a two-note ping for Good, a scuff for Sloppy), knocks when the body or crates hit
 things (scaled and rate-limited), a wipeout, a splash in the harbour water or a falling whistle
 into any other pit, "Not enough spin", a miss outside the zone, objective complete, a star jingle
-(one note per star) and a sad one when the lives run out, and menu move / select clicks. There is
-no music or ambient loop.
+(one note per star) and a sad one when the lives run out, and menu move / select clicks. World 2
+adds a "boing" for a take-off from a trampoline and a low motor hum while a moving platform near
+the player is moving (louder the faster it goes). There is no music.
 
 - **Settings:** *Sound: on/off* and a volume slider on the start screen and the pause menu, and `M`
   anywhere. Default: on, volume 60 %. Saved in `localStorage` under `stick-the-landing.settings`
@@ -63,14 +71,16 @@ no music or ambient loop.
   back to the defaults. Shape unlocks need no save data: they come from the stars in the save.
 - The audio context is created only on the first tap, click or key press (browsers block sound
   before one) and never while sound is off.
-- Paused or behind a menu the world is silent (the whoosh stops; only menu clicks and the result
-  jingles play). A hidden tab suspends the audio entirely.
+- Paused or behind a menu the world is silent (the whoosh and the platform hum stop; only menu
+  clicks and the result jingles play). A hidden tab suspends the audio entirely.
 
 ## Campaign
 
-A start screen leads to the level select. Level 1 is always open; each later level opens when the
-one before it has been completed. Keyboard (arrow keys, Enter, Esc to go back), mouse and touch
-all work, on desktop and on a phone in either orientation.
+A start screen leads to the level select, which shows one world at a time (World 1 / World 2 tabs,
+or `Q` / `E`), the stars in each world and the total out of 30. Level 1 is always open; each later
+level opens when the one before it has been completed (1 star or more), and World 2 also needs 10
+stars in total over every level ("Needs 10 ★ in total" on a locked level). Keyboard (arrow keys,
+Enter, Esc to go back), mouse and touch all work, on desktop and on a phone in either orientation.
 
 | # | Level (theme) | Objectives |
 | --- | --- | --- |
@@ -79,9 +89,14 @@ all work, on desktop and on a phone in either orientation.
 | 3 | Building Site (midday site) | onto 1.2 m blocks · land on a 10° plank ramp · over a 1.5 m trench · **a front flip off a 3 m scaffold** · off the 3 m scaffold · a 1.8 m wide girder 1.5 m up |
 | 4 | Harbour at Dusk | over a 1.8 m gap to the next pier · a container's 2.4 m top · **a front flip over 2 m of water** · down a 12° slip way to the sea · a double required off a 3.5 m stack · a 1.6 m bollard |
 | 5 | Night City | a 2.5 m gap between roofs · up to a 2 m sign ledge 1.5 m high · a 15° pitched roof · a double required off a 4.2 m tower · a double over a gap onto a 2.2 m ledge · **a front flip over a 2.4 m gap** · a double on flat ground |
+| 6 | Bounce Park (World 2) | trampolines: a first bounce · up onto a 1.2 m block · **a front flip from a bed** · a double required (bed at 9 m/s) |
+| 7 | The Quarry | moving platforms over pits: onto a ferry · onto a lift going up and down · onto a cart coming toward you |
+| 8 | Moon Base (half gravity) | a soft single · a double · **a front double** · **a triple** required |
+| 9 | Big Top | **pike only** on flat ground · **layout only** off a 2 m stand · **pike only** double from a bed · **layout only** on flat ground |
+| 10 | The Summit (0.8 gravity) | a bed single · onto a moving ferry · **pike only** double off a 3 m peak · a double from a bed |
 
 Gaps in the ground are pits: falling below the level's `killY` is a fail (limp, −1 life, the
-objective resets). An objective with `minRotation` only counts a landing with that much rotation
+objective resets, and moving platforms go back to their start). An objective with `minRotation` only counts a landing with that much rotation
 ("Not enough spin" otherwise, no life lost).
 
 ### Stars
@@ -102,6 +117,16 @@ They were derived from `tools/solve.mjs`, which plays every hold length from a f
 | Building Site | 8,500 | 10,600 | 12,570 |
 | Harbour at Dusk | 10,000 | 12,400 | 14,564 |
 | Night City | 14,500 | 17,700 | 20,606 |
+| Bounce Park | 7,200 | 8,800 | 10,332 |
+| The Quarry | 4,300 | 5,300 | 6,336 |
+| Moon Base | 11,800 | 16,000 | 18,328 |
+| Big Top | 8,500 | 10,300 | 12,135 |
+| The Summit | 9,000 | 12,800 | 14,834 |
+
+World 2 uses the same rule, with the objective's allowed shape where it is restricted and, for an
+objective on a moving platform, the window at its best press tick. On the Moon Base the best
+window of the triple objective is a quadruple, so three stars there want the quadruple or every
+other landing near its best.
 
 The tests re-derive both numbers and fail if a threshold drifts more than 100 from them. Stars
 already saved are never taken away when thresholds change (Phase 3 changed them).
@@ -129,8 +154,9 @@ errors; every storage call is in try/catch.
 | `js/ragdoll.js` | builds the 16-part / 15-hinge body and runs the joint P-controllers |
 | `js/player.js` | state machine (Stand, Crouch, Jump, Air, Landing, Limp, done), the trick's take-off impulses, rotation tracking, landing judgement, balance assist |
 | `js/scoring.js` | trick score, landing offset, grade (with a trick's own fail limits), multiplier |
-| `js/physics.js` | planck world, terrain boxes and convex polygons, crates, contact counting per body part, impact speeds for the sound, the fixed step |
-| `js/levels.js` | the five levels as data (format documented at the top of the file), `surfaceY`, `starsFor` |
+| `js/physics.js` | planck world (per-level gravity), terrain boxes and convex polygons, crates, moving platforms (kinematic, moved by velocity), contact counting per body part, impact speeds for the sound, the fixed step |
+| `js/levels.js` | World 1's five levels as data (format documented at the top of the file), `surfaceY`, `starsFor`, `trampolineAt`, `allowedShapes` |
+| `js/world2.js`, `js/worlds.js` | World 2's five levels (same format plus trampolines, platforms, gravity, `shapes`); the two worlds, their star gates and `CAMPAIGN` (every level in order) |
 | `js/themes.js` | per-level colours, sky and parallax background |
 | `js/game.js` | rules: builds the world from terrain and bounds, objectives, score, lives, pits (`killY`), outcomes, resets |
 | `js/render.js` | canvas drawing, interpolation between physics states, follow camera, debug colliders |
@@ -153,8 +179,10 @@ on flat ground with the default jump, or if any backflip window moves by more th
 
 ## Adding a level
 
-1. Add an entry to `LEVELS` in `js/levels.js` (the format is documented at the top of the file).
-   Pick a theme from `js/themes.js` or add one. Give it a new `id`: saves are keyed by it.
+1. Add an entry to `LEVELS` in `js/levels.js` or `WORLD2` in `js/world2.js` (the formats are
+   documented at the top of each file). Pick a theme from `js/themes.js` or add one. Give it a new
+   `id`: saves are keyed by it. A new world is an entry in `WORLDS` (`js/worlds.js`) with its star
+   gate.
 2. Place spawns on surfaces and zones where the jump lands. Start from the measured reach: on
    flat ground a default backflip lands the feet 1.9–2.7 m behind the spawn and a default
    front flip about 0.6–1.5 m ahead of it; `jump: { vx: 2.6 }` carries a front flip 2.4–3.2 m
@@ -168,8 +196,14 @@ on flat ground with the default jump, or if any backflip window moves by more th
    (doubles 8+ with 3+). Change the layout, never the global values in `tuning.js`.
    `--shape pike` (or `layout`, or `all`) solves for another shape; the tests pin the pike and
    layout windows too (`SHAPE_WINDOWS`), so update them when a level changes.
+   World 2 pieces: a spawn on a `kind: 'trampoline'` bed takes off from it (`jump.vy` 6.6–9, default
+   8); a zone with `on: '<platform id>'` rides that platform (give it at the platform's start
+   position), and the solver then also sweeps the press tick (`best press` and the press
+   tolerance: aim for 10+ consecutive press ticks with an 8+ tick window). Spawns are always on
+   static ground. `gravity` (0.4–1) changes everything: solve every objective again.
 4. Set `stars` from the solver as described above, then run the tests: they check the level data,
-   the window targets, and that the thresholds match.
+   the window targets, and that the thresholds match (World 2: `W2_WINDOWS`, `W2_PRESSES` and
+   `W2_STARS` in `tests/music/stick-the-landing-world2.test.mjs`).
 5. Regenerate the offline file list if you added files: `node tools/offline/build-manifest.mjs`.
 
 ## Adding a trick
@@ -195,7 +229,7 @@ while the button is down), optional `release` (the pose when it is up; default t
 
 ## Testing
 
-`node --test tests/music/stick-the-landing.test.mjs` (44 tests, about 45 s) covers syntax and relative
+`node --test tests/music/stick-the-landing.test.mjs` (52 tests, about 60 s) covers syntax and relative
 paths, the 16 / 15 ragdoll, trick score and grade boundaries (with the front flip's limit),
 scripted jumps and fails, idle drift, determinism, the Phase 3 window targets on every objective,
 no flat-ground double with the default jump, the backflip's windows against a recorded table (±1
@@ -206,3 +240,10 @@ the sound settings (sanitized, apart from progress) and the audio module (silent
 against a stand-in WebAudio: no context before a gesture, nodes released, no stuck whoosh). The
 campaign was also played in headless Chromium by keyboard and by touch (see `HANDOFF.md`). Real
 phones and other browsers: see `TESTING.md`.
+
+`node --test tests/music/stick-the-landing-world2.test.mjs` (15 tests, about 40 s) covers World 2:
+the world data and unlock order (the 10-star gate), the trampoline take-off limits, platforms (on
+their path, by velocity, reset on respawn, deterministic, a pit fall from one), gravity limits,
+shape restriction and restore, every objective's windows against a recorded table for each
+allowed shape (±1 tick, with the targets), the press tolerance on a coarse grid, no default double
+from a bed, triples, the star thresholds, the save staying v2, and the boing and hum.

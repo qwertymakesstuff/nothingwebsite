@@ -8,10 +8,10 @@ import { Game } from './game.js';
 import { Renderer } from './render.js';
 import { Hud } from './hud.js';
 import { Input } from './input.js';
-import { LEVELS } from './levels.js';
+import { CAMPAIGN as LEVELS, WORLDS, worldOf } from './worlds.js';   // every level, World 1 first
 import { THEMES } from './themes.js';
-import { defaultStorage, loadProgress, recordResult, isUnlocked, levelBest, levelStars, totalStars, shapeUnlocked, unlockedShapes, newUnlocks } from './save.js';
-import { SHAPE_ORDER, DEFAULT_SHAPE } from './tuning.js';
+import { defaultStorage, loadProgress, recordResult, isUnlocked, lockReason, levelBest, levelStars, totalStars, shapeUnlocked, unlockedShapes, newUnlocks } from './save.js';
+import { SHAPE_ORDER, DEFAULT_SHAPE, PLATFORM_MAX_SPEED } from './tuning.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { createAudio } from './audio.js';
 import { TICK, GAME_NAME } from './config.js';
@@ -56,14 +56,38 @@ const firstOpenUnfinished = () => {
   for (let i = 0; i < LEVELS.length; i++) if (isUnlocked(progress, i) && !levelStars(progress, LEVELS[i].id)) return i;
   return Math.min(levelIdx, LEVELS.length - 1);
 };
+// The level select shows one world at a time (tabs), with per-world and total stars.
+let shownWorld = 1;
 const levelInfo = focus => ({
   focus,
-  levels: LEVELS.map((l, i) => ({ name: l.name, unlocked: isUnlocked(progress, i), best: levelBest(progress, l.id), stars: levelStars(progress, l.id) })),
+  world: shownWorld,
+  total: totalStars(progress),
+  maxTotal: LEVELS.length * 3,
+  worlds: WORLDS.map(w => {
+    const first = LEVELS.indexOf(w.levels[0]);
+    return {
+      id: w.id, name: w.name, max: w.levels.length * 3, need: w.stars, firstLevel: first,
+      stars: w.levels.reduce((n, l) => n + levelStars(progress, l.id), 0),
+      lock: first >= 0 ? lockReason(progress, first) : { level: 0 },
+    };
+  }),
+  levels: LEVELS.map((l, i) => ({ index: i, world: worldOf(l).id, name: l.name, unlocked: isUnlocked(progress, i), lock: lockReason(progress, i), best: levelBest(progress, l.id), stars: levelStars(progress, l.id) })),
 });
+function showWorld(id, focusTab = false) {
+  if (!WORLDS.some(w => w.id === id) || screen !== 'select') return;
+  shownWorld = id;
+  const open = LEVELS.map((l, i) => i).filter(i => worldOf(LEVELS[i]).id === id && isUnlocked(progress, i));
+  const focus = open.find(i => !levelStars(progress, LEVELS[i].id)) ?? open[open.length - 1];
+  if (focus !== undefined && focus !== levelIdx) useLevel(focus);
+  hud.renderLevelList(levelInfo(focus ?? levelIdx));
+  const target = focusTab || focus === undefined ? hud.el.worldTabs.querySelector(`[data-world="${id}"]`) : list.querySelector(`[data-level="${focus}"]`);
+  target?.focus({ preventScroll: true });
+}
 function openStart() { show('start', { totalStars: totalStars(progress), maxStars: LEVELS.length * 3 }); }
 function openSelect(focus = firstOpenUnfinished()) {
   if (!isUnlocked(progress, focus)) focus = 0;
   if (levelIdx !== focus || !game) useLevel(focus);
+  shownWorld = worldOf(LEVELS[focus]).id;
   show('select', levelInfo(focus));
 }
 function playLevel(i) {
@@ -96,16 +120,17 @@ function back() {
 // which shapes are open comes from the stars saved. A saved shape that is not open plays as tuck.
 const playShape = () => (shapeUnlocked(progress, settings.shape) ? settings.shape : DEFAULT_SHAPE);
 hud.unlocked = unlockedShapes(progress);
+// An objective that allows only some shapes (World 2) plays them without touching the saved choice.
 function chooseShape(id, sound) {
   if (screen !== 'play' || !game.canChangeShape || !shapeUnlocked(progress, id) || id === game.shape) return false;
-  game.setShape(id);
-  settings.shape = id;
-  saveSettings(storage, settings);
+  if (!game.setShape(id)) return false;
+  if (!game.restricted) { settings.shape = id; saveSettings(storage, settings); }
   audio.play(sound);
   return true;
 }
 input.on('shape', k => {
-  const open = unlockedShapes(progress);
+  const open = unlockedShapes(progress).filter(id => game.allowedShapes.includes(id));
+  if (!open.length) return;
   if (k.index !== undefined) chooseShape(SHAPE_ORDER[k.index], 'move');
   else chooseShape(open[(open.indexOf(game.shape) + k.step + open.length) % open.length], 'move');
 });
@@ -160,7 +185,7 @@ document.addEventListener('click', e => {
 function playEvent(e) {
   switch (e.type) {
     case 'crouch': audio.play('crouch'); break;
-    case 'takeoff': audio.play('takeoff'); break;
+    case 'takeoff': audio.play('takeoff'); if (e.source === 'trampoline') audio.play('boing'); break;
     case 'touchdown': audio.play(e.grade === 'fail' ? 'impact' : 'land', e.grade === 'fail' ? { speed: e.impact } : { impact: e.impact, grade: e.grade }); break;
     case 'impact': audio.play('impact', e); break;
     case 'fail': audio.play(e.reason === 'pit' ? ((THEMES[game.level.theme] || THEMES.yard).water ? 'splash' : 'fall') : 'wipeout'); break;
@@ -181,7 +206,7 @@ for (const [id, fn] of Object.entries({
   'btn-pause-select': () => openSelect(levelIdx),
   'btn-retry': () => playLevel(levelIdx),
   'btn-failed-select': () => openSelect(levelIdx),
-  'btn-next': () => playLevel(Math.min(levelIdx + 1, LEVELS.length - 1)),
+  'btn-next': () => playLevel(Math.min(levelIdx + 1, LEVELS.length - 1)),   // shown only when open
   'btn-again': () => playLevel(levelIdx),
   'btn-complete-select': () => openSelect(levelIdx),
 })) document.getElementById(id).addEventListener('click', fn);
@@ -194,6 +219,19 @@ list.addEventListener('click', e => { const i = levelOf(e.target); if (i !== nul
 const preview = e => { const i = levelOf(e.target); if (i !== null && i !== levelIdx && screen === 'select') useLevel(i); };
 list.addEventListener('focusin', preview);
 list.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') preview(e); });
+// world tabs: click / tap, or Q / E on the level select
+hud.el.worldTabs.addEventListener('click', e => {
+  const b = e.target instanceof Element && e.target.closest('button[data-world]');
+  if (b) showWorld(Number(b.dataset.world), true);
+});
+document.addEventListener('keydown', e => {
+  if (screen !== 'select' || e.repeat || !['KeyQ', 'KeyE'].includes(e.code)) return;
+  // Q the world before, E the one after (no wrapping)
+  const at = WORLDS.findIndex(w => w.id === shownWorld), next = WORLDS[at + (e.code === 'KeyE' ? 1 : -1)];
+  if (!next) return;
+  showWorld(next.id);
+  audio.play('move');
+});
 document.addEventListener('keydown', e => {
   if (screen !== 'select' || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) return;
   const open = [...list.querySelectorAll('button[data-level]:not(:disabled)')];
@@ -209,6 +247,17 @@ document.addEventListener('visibilitychange', () => {
   audio.setHidden(document.hidden);
 });
 
+// The platform motors: loudest for a platform moving at top speed near the player.
+function platformHum(g) {
+  const at = g.player.torso.getPosition();
+  let lvl = 0;
+  for (const b of g.platforms) {
+    const v = b.getLinearVelocity(), p = b.getPosition();
+    const near = Math.max(0, Math.min(1, (20 - Math.hypot(p.x - at.x, p.y - at.y)) / 8));
+    lvl = Math.max(lvl, near * Math.min(1, Math.hypot(v.x, v.y) / PLATFORM_MAX_SPEED));
+  }
+  return lvl;
+}
 function frame(now) {
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
@@ -235,7 +284,7 @@ function frame(now) {
         const unlocks = newUnlocks(before, totalStars(progress), settings.seenUnlocks);
         if (unlocks.length) { settings.seenUnlocks = [...settings.seenUnlocks, ...unlocks]; saveSettings(storage, settings); }
         hud.unlocked = unlockedShapes(progress);
-        show('complete', { result, unlocks, hasNext: levelIdx + 1 < LEVELS.length });
+        show('complete', { result, unlocks, hasNext: levelIdx + 1 < LEVELS.length && isUnlocked(progress, levelIdx + 1) });
         audio.play('stars', result.earned);
       } else if (e.type === 'levelFailed') { show('failed'); audio.play('failed'); }
     }
@@ -243,6 +292,7 @@ function frame(now) {
   // the whoosh follows the torso's spin while flying (and stops everywhere else)
   const st = game.player.state;
   audio.spin(running && (st === 'jump' || st === 'air') ? Math.abs(game.player.torso.getAngularVelocity()) : 0);
+  audio.hum(running ? platformHum(game) : 0);
   renderer.draw(game, running ? acc / TICK : 1, dt);
   hud.update(game, dt);
   hud.debug(game, debug, fps);

@@ -100,5 +100,23 @@ clear the site's storage first, so you start from a fresh save.
       straight. Does the layout feel worth choosing? Note where it cannot land (step-ups, the
       3 m scaffold).
 
+## 9. World 2 (Phase 5)
+
+- [ ] A fresh save: the **World 2** tab shows its levels locked and the line "World 2 opens after
+      level 5 is finished and with 10 ★ in total". Q / E and tapping the tabs switch worlds.
+- [ ] With World 1 done but under 10 stars: level 6 reads "Needs 10 ★ in total".
+- [ ] Bounce Park: the bed dips under the crouch and springs back after the take-off, with a
+      "boing". The take-off is visibly higher than from the ground.
+- [ ] The Quarry: the ferry, lift and cart move smoothly (no jitter on a 120 Hz screen), a faint
+      dashed line shows each path, and a low hum follows a moving platform near you and stops in
+      the pause menu. Landing on a moving platform keeps you standing. Miss one and fall in: the
+      platforms start again from their start.
+- [ ] Moon Base: the flight is slow and floaty; a triple and a quadruple are possible; the popup
+      says "Triple!" or "Quadruple!".
+- [ ] Big Top: on a "Pike only" objective the chip shows only **Pike** and the cue reads "Pike
+      backflip · Pike only"; your own shape comes back on the next free objective and after a
+      reload.
+- [ ] The Summit at 0.8 gravity: everything above together. Note the hardest objective.
+
 Write down the device, OS and browser version for each run, and anything that differs from this
 list.

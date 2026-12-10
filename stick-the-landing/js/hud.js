@@ -4,6 +4,7 @@
 import { GRADE_LABEL, multiplier, trickScore } from './scoring.js';
 import { SHAPES, SHAPE_ORDER } from './tuning.js';
 import { trickName } from './player.js';
+import { flipsWord } from './levels.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('en-US');
@@ -21,6 +22,7 @@ export class Hud {
       failedScore: $('failed-score'), completeScore: $('complete-score'), completeBest: $('complete-best'),
       completeNew: $('complete-new'), completeList: $('complete-list'), levelName: $('level-name'),
       start: $('screen-start'), select: $('screen-select'), levelList: $('level-list'), startProgress: $('start-progress'),
+      worldTabs: $('world-tabs'), worldLock: $('world-lock'), totalStars: $('total-stars'),
       completeStars: $('complete-stars'), completeUnlock: $('complete-unlock'), shapeChip: $('shape-chip'), completeThresholds: $('complete-thresholds'), next: $('btn-next'),
     };
     this.last = {};
@@ -31,9 +33,11 @@ export class Hud {
   }
 
   // The chooser: the chosen shape lit, locked shapes with their star requirement, dimmed (and
-  // refusing changes) unless the player stands at a spawn.
+  // refusing changes) unless the player stands at a spawn. An objective that allows only some
+  // shapes (World 2) shows only those.
   updateShapeChip(game) {
-    const key = `${game.shape}|${game.canChangeShape}|${this.unlocked.join()}`;
+    const allowed = game.allowedShapes;
+    const key = `${game.shape}|${game.canChangeShape}|${this.unlocked.join()}|${allowed.join()}`;
     if (this.last.chip === key) return;
     this.last.chip = key;
     this.el.shapeChip.classList.toggle('busy', !game.canChangeShape);
@@ -43,6 +47,7 @@ export class Hud {
       b.classList.toggle('locked', !open);
       b.setAttribute('aria-pressed', String(on));
       b.setAttribute('aria-disabled', String(!open || !game.canChangeShape));
+      b.hidden = !allowed.includes(sh.id);
       b.title = open ? `${sh.name}${sh.multiplier !== 1 ? ` (points ×${sh.multiplier})` : ''}` : `${sh.name}: unlocks at ${sh.unlock} stars`;
     }
   }
@@ -64,9 +69,11 @@ export class Hud {
     if (e.type === 'complete') {
       // "Perfect! / Layout backflip ×2 ×1.6 / 1,234 → +3,949" (the shape multiplier only when not 1)
       const shapeX = e.shapeMult && e.shapeMult !== 1 ? ` ×${e.shapeMult}` : '';
-      this.popup(`<b>${GRADE_LABEL[e.grade]}</b><span>${e.name} ×${e.mult}${shapeX}</span><span>${fmt(e.trick)} → +${fmt(e.points)}</span>`, e.grade);
+      // a tag for the big ones: "Triple!" from 1060°, "Quadruple!" from 1420°
+      const tag = e.rotation >= 1420 ? ' <i class="tag">Quadruple!</i>' : e.rotation >= 1060 ? ' <i class="tag">Triple!</i>' : '';
+      this.popup(`<b>${GRADE_LABEL[e.grade]}${tag}</b><span>${e.name} ×${e.mult}${shapeX}</span><span>${fmt(e.trick)} → +${fmt(e.points)}</span>`, e.grade);
     } else if (e.type === 'short') {
-      this.popup(`<b>Not enough spin</b><span>This one needs ${e.need >= 700 ? 'a double' : `${e.need}°`}: ${Math.round(e.rotation)}°</span>`, 'outside');
+      this.popup(`<b>Not enough spin</b><span>This one needs ${flipsWord(e.need) || `${e.need}°`}: ${Math.round(e.rotation)}°</span>`, 'outside');
     } else if (e.type === 'outside') {
       this.popup('<b>Missed the zone</b><span>Land inside the green zone</span>', 'outside');
     } else if (e.type === 'fail') {
@@ -82,11 +89,13 @@ export class Hud {
     this.set('lives', this.el.lives, '♥'.repeat(Math.max(0, game.lives)) + '♡'.repeat(Math.max(0, game.maxLives - game.lives)));
     this.set('levelName', this.el.levelName, game.level.name);
     const o = game.objective;
-    this.set('objective', this.el.objective, `${game.index + 1}/${game.objectiveCount} · ${o.name}${o.minRotation >= 700 ? ' (double!)' : ''}`);
+    this.set('objective', this.el.objective, `${game.index + 1}/${game.objectiveCount} · ${o.name}${o.minRotation >= 700 ? ` (${flipsWord(o.minRotation).slice(2)}!)` : ''}`);
     // the trick cue: name and a turning arrow (the way the body will turn on screen) while
     // standing at the spawn and through the crouch
     const ready = game.phase === 'play' && (p.state === 'stand' || p.state === 'crouch');
-    this.set('trickName', this.el.trickName, trickName(p.trick, p.shape));
+    // an objective that allows only some shapes says so: "Pike backflip · Pike only"
+    const only = game.restricted ? ` · ${game.allowedShapes.map(id => SHAPES[id].name).join(' or ')} only` : '';
+    this.set('trickName', this.el.trickName, trickName(p.trick, p.shape) + only);
     this.set('trickCue', this.el.trickCue, `trick-cue ${p.trick.id}${p.spinDir < 0 ? ' cw' : ''}${ready ? ' show' : ''}${p.state === 'crouch' ? ' crouch' : ''}`, 'className');
     this.updateShapeChip(game);
     const flying = p.state === 'jump' || p.state === 'air' || p.state === 'landing';
@@ -148,12 +157,22 @@ export class Hud {
     if (btn) btn.focus({ preventScroll: true });
   }
 
-  // info: { levels: [{ name, unlocked, best, stars }], focus }
+  // info: { focus, world (id shown), total, maxTotal,
+  //   worlds: [{ id, name, stars, max, lock: null | { level } | { stars } }],
+  //   levels: [{ index, world, name, unlocked, lock, best, stars }] }  (index = campaign index)
   renderLevelList(info) {
-    this.el.levelList.innerHTML = info.levels.map((l, i) => `<li><button type="button" data-level="${i}" ${l.unlocked ? '' : 'disabled'}
+    const lockText = (lock, i) => (lock.level !== undefined ? `Finish level ${lock.level + 1} to unlock` : `Needs ${lock.stars} ★ in total`);
+    this.el.totalStars.textContent = `★ ${info.total} / ${info.maxTotal}`;
+    this.el.worldTabs.innerHTML = info.worlds.map(w => `<button type="button" role="tab" data-world="${w.id}"
+      aria-selected="${w.id === info.world}" class="${w.lock ? 'locked' : ''}" aria-label="${w.name}: ${w.stars} of ${w.max} stars${w.lock ? ', locked' : ''}">
+      <span>${w.lock ? '🔒 ' : ''}${w.name}</span><span class="tab-stars">★ ${w.stars} / ${w.max}</span></button>`).join('');
+    const cur = info.worlds.find(w => w.id === info.world);
+    this.el.worldLock.hidden = !cur.lock;
+    this.el.worldLock.textContent = cur.lock ? `🔒 ${cur.name} opens after level ${cur.firstLevel} is finished and with ${cur.need} ★ in total (you have ${info.total}).` : '';
+    this.el.levelList.innerHTML = info.levels.filter(l => l.world === info.world).map(l => { const i = l.index; return `<li><button type="button" data-level="${i}" ${l.unlocked ? '' : 'disabled'}
       aria-label="Level ${i + 1}: ${l.name}${l.unlocked ? `, ${l.stars} of 3 stars, best ${fmt(l.best)}` : ', locked'}">
       <span class="num">${i + 1}</span><span class="name">${l.name}</span>
-      <span class="meta">${l.unlocked ? (l.best ? `Best ${fmt(l.best)}` : 'Not finished yet') : '🔒 Finish level ' + i + ' to unlock'}</span>
-      <span class="stars">${starsHtml(l.stars)}</span></button></li>`).join('');
+      <span class="meta">${l.unlocked ? (l.best ? `Best ${fmt(l.best)}` : 'Not finished yet') : '🔒 ' + lockText(l.lock, i)}</span>
+      <span class="stars">${starsHtml(l.stars)}</span></button></li>`; }).join('');
   }
 }

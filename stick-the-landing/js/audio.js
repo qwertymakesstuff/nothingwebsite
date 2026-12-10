@@ -10,6 +10,7 @@
 //
 // Sounds (play(name, arg)):
 //   crouch, takeoff                    the start of a flip
+//   boing                              a take-off from a trampoline bed (World 2)
 //   land { impact, grade }             a thud scaled by impact speed, plus a chime (Perfect),
 //                                      a two-note ping (Good) or a scuff (Sloppy)
 //   impact { speed, crate }            body parts and crates hitting things (rate-limited)
@@ -22,6 +23,8 @@
 //   failed                             out of lives
 //   move, select                       menu focus moved, button pressed
 // spin(rate): the whoosh that follows the torso's angular speed (rad/s) while flying; 0 stops it.
+// hum(level): the low motor drone of moving platforms, 0-1 (their speed near the camera); 0 stops
+// it. Like the whoosh it is on the game bus and stops while paused or hidden.
 
 const UI_SOUNDS = new Set(['stars', 'failed', 'move', 'select']);   // on the ui bus: heard over menus
 const IMPACT_GAP = 0.06;      // s between two impact sounds at least
@@ -31,6 +34,7 @@ export function createAudio({ AudioContextClass = globalThis.AudioContext || glo
   let ctx = null, master = null, gameBus = null, uiBus = null, noiseBuf = null;
   let enabled = true, volume = 0.6, paused = false, hidden = false;
   let whoosh = null;                 // { src, filter, gain } while the spin sound runs
+  let motor = null;                  // { osc, sub, filter, gain } while the platform hum runs
   let lastImpact = -1, impactWindow = [];
   let live = 0, made = 0;            // source nodes playing now / ever started (for the soak test)
 
@@ -99,6 +103,7 @@ export function createAudio({ AudioContextClass = globalThis.AudioContext || glo
       noise(gameBus, t, 0.05 + 0.07 * k, 0.05 + 0.3 * k, crate ? 900 : 260 + 260 * k, crate ? 'bandpass' : 'lowpass', null, crate ? 3 : 1);
       if (crate) tone(gameBus, 'square', 210 + Math.random() * 40, t, 0.06, 0.025 + 0.04 * k, 160);
     },
+    boing: t => { tone(gameBus, 'sine', 130, t, 0.42, 0.22, 330); tone(gameBus, 'triangle', 260, t + 0.01, 0.3, 0.06, 620); noise(gameBus, t, 0.08, 0.1, 260, 'lowpass'); },
     wipeout: t => { tone(gameBus, 'sawtooth', 190, t, 0.35, 0.05, 80); noise(gameBus, t, 0.18, 0.2, 380, 'lowpass'); },
     splash: t => { noise(gameBus, t, 0.5, 0.3, 2600, 'bandpass', 500, 0.7); noise(gameBus, t + 0.05, 0.3, 0.12, 5000, 'highpass'); [0, 1, 2].forEach(i => tone(gameBus, 'sine', 600 + i * 180, t + 0.08 + i * 0.07, 0.08, 0.04, 1100 + i * 200)); },
     fall: t => { tone(gameBus, 'sine', 950, t, 0.6, 0.06, 240); noise(gameBus, t + 0.5, 0.2, 0.18, 300, 'lowpass'); },
@@ -128,6 +133,16 @@ export function createAudio({ AudioContextClass = globalThis.AudioContext || glo
     } catch { /* already stopped */ }
   }
 
+  function stopMotor(fade = 0.15) {
+    if (!motor) return;
+    const m = motor; motor = null;
+    try {
+      const t = ctx.currentTime;
+      m.gain.gain.cancelScheduledValues(t);
+      m.gain.gain.setTargetAtTime(0, t, fade / 3);
+      m.osc.stop(t + fade + 0.02); m.sub.stop(t + fade + 0.02);
+    } catch { /* already stopped */ }
+  }
   return {
     // call from a user gesture (pointerdown, keydown, touchend, click); safe to call every time
     unlock() { return ensure(); },
@@ -136,7 +151,7 @@ export function createAudio({ AudioContextClass = globalThis.AudioContext || glo
     configure({ sound, volume: v } = {}) {
       if (typeof sound === 'boolean') enabled = sound;
       if (Number.isFinite(v)) volume = Math.max(0, Math.min(1, v));
-      if (!enabled) stopWhoosh(0.03);
+      if (!enabled) { stopWhoosh(0.03); stopMotor(0.03); }
       if (master) master.gain.setTargetAtTime(enabled ? level(volume) : 0, ctx.currentTime, 0.02);
       if (enabled && ctx) ensure();          // never creates the context: only unlock() does
     },
@@ -172,20 +187,38 @@ export function createAudio({ AudioContextClass = globalThis.AudioContext || glo
       whoosh.gain.gain.setTargetAtTime(0.03 + 0.2 * k, t, 0.03);
     },
 
+    // the platforms' motor drone: level 0-1 (0 = none moving / none near)
+    hum(lvl) {
+      if (!ctx || !enabled || paused || hidden || !(lvl > 0.02)) { stopMotor(); return; }
+      const k = clamp01(lvl), t = ctx.currentTime;
+      if (!motor) {
+        const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 55;
+        const sub = ctx.createOscillator(); sub.type = 'sine'; sub.frequency.value = 110;
+        const filter = ctx.createBiquadFilter(); filter.type = 'lowpass'; filter.frequency.value = 240; filter.Q.value = 2;
+        const gain = ctx.createGain(); gain.gain.value = 0;
+        osc.connect(filter); sub.connect(filter); filter.connect(gain); gain.connect(gameBus);
+        track(osc, [osc, filter, gain]); track(sub, [sub]);
+        osc.start(t); sub.start(t);
+        motor = { osc, sub, filter, gain };
+      }
+      motor.osc.frequency.setTargetAtTime(48 + 14 * k, t, 0.1);
+      motor.filter.frequency.setTargetAtTime(180 + 200 * k, t, 0.1);
+      motor.gain.gain.setTargetAtTime(0.035 * k, t, 0.1);
+    },
     setPaused(on) {
       paused = !!on;
-      if (paused) stopWhoosh(0.05);
+      if (paused) { stopWhoosh(0.05); stopMotor(0.05); }
       if (gameBus) gameBus.gain.setTargetAtTime(paused ? 0 : 1, ctx.currentTime, 0.02);
     },
 
     setHidden(on) {
       hidden = !!on;
       if (!ctx) return;
-      if (hidden) { stopWhoosh(0.01); try { ctx.suspend(); } catch { /* best effort */ } }
+      if (hidden) { stopWhoosh(0.01); stopMotor(0.01); try { ctx.suspend(); } catch { /* best effort */ } }
       else if (enabled) { try { ctx.resume(); } catch { /* best effort */ } }
     },
 
-    // for tests and the soak run: playing source nodes now, ever started, whether the whoosh runs
-    stats() { return { live, made, whoosh: !!whoosh, state: ctx ? ctx.state : 'none' }; },
+    // for tests and the soak run: playing source nodes now, ever started, whether the whoosh / hum runs
+    stats() { return { live, made, whoosh: !!whoosh, hum: !!motor, state: ctx ? ctx.state : 'none' }; },
   };
 }
