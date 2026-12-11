@@ -1,0 +1,538 @@
+// Dig's prompt bank: hand-curated answers and rarity tiers (no live player data yet).
+//
+// Exported format (PROMPTS), one object per prompt:
+//   { id: 'africa', text: 'Name a country in Africa',
+//     note: 'optional fine print shown under the prompt',
+//     decoys: ['Iberia'],   // optional: known wrong answers one typo from a real one; always rejected
+//     answers: [ { name: 'Ivory Coast', aliases: ["Côte d'Ivoire"], tier: 'iron' }, ... ] }
+//
+// Below, answers are written grouped by tier to keep the file easy to edit: an entry is either
+// 'Canonical name' or ['Canonical name', 'alias', 'alias', ...]. expand() turns that into the
+// format above. Aliases are for abbreviations, alternate spellings and official alternative titles;
+// they don't need to repeat differences matching already ignores (case, accents, punctuation,
+// spaces, a leading "the"). An alias shared by two answers (e.g. 'New York') makes that guess
+// ambiguous, and an ambiguous guess is always rejected.
+//
+// Tiers are an editor's guess at how often players would think of each answer. Phase 1 has no
+// player data; see HANDOFF.md.
+
+const TIER_ORDER = ['dirt', 'stone', 'coal', 'iron', 'gold', 'emerald', 'diamond', 'painite'];
+
+function expand({ id, text, note, decoys, tiers }) {
+  const answers = [];
+  for (const tier of TIER_ORDER) {
+    for (const entry of tiers[tier] || []) {
+      const [name, ...aliases] = Array.isArray(entry) ? entry : [entry];
+      answers.push({ name, aliases, tier });
+    }
+  }
+  const prompt = { id, text, answers };
+  if (note) prompt.note = note;
+  if (decoys) prompt.decoys = decoys;
+  return prompt;
+}
+
+const RAW = [
+  {
+    id: 'game-number',
+    text: 'Name a video game whose title ends in a number',
+    note: 'Its official title must end in the number: digits or Roman numerals both count. Subtitles after the number don\'t.',
+    tiers: {
+      dirt: [
+        ['Grand Theft Auto V', 'GTA V', 'GTA 5', 'Grand Theft Auto 5'],
+        'Fallout 4',
+        'Halo 3',
+        'Portal 2',
+        ['Red Dead Redemption 2', 'RDR2', 'RDR 2'],
+        ['Final Fantasy VII', 'Final Fantasy 7', 'FF7', 'FFVII'],
+        'Cyberpunk 2077',
+        ['The Sims 4'],
+        ['Grand Theft Auto IV', 'GTA IV', 'GTA 4', 'Grand Theft Auto 4'],
+        ['The Last of Us Part II', 'The Last of Us Part 2', 'Last of Us 2', 'TLOU2'],
+        ['Call of Duty: Black Ops II', 'Black Ops II', 'Black Ops 2', 'Call of Duty Black Ops 2', 'BO2'],
+        ['Call of Duty: Modern Warfare 2', 'Modern Warfare 2', 'Modern Warfare II', 'Call of Duty Modern Warfare II', 'MW2'],
+      ],
+      stone: [
+        'Fallout 3',
+        ['Half-Life 2', 'HL2'],
+        ['Left 4 Dead 2', 'Left for Dead 2', 'L4D2'],
+        'Mario Kart 8',
+        'Super Mario 64',
+        'Battlefield 4',
+        ['Resident Evil 4', 'RE4'],
+        'Destiny 2',
+        'Overwatch 2',
+        ['Counter-Strike 2', 'CS2'],
+        ['Team Fortress 2', 'TF2'],
+        ['Baldur\'s Gate 3', 'BG3'],
+        'Dota 2',
+        'Halo 2',
+        'The Sims 3',
+        'The Sims 2',
+        'FIFA 23',
+        'FIFA 22',
+        'Fallout 76',
+        'Helldivers 2',
+        ['Bloons TD 6', 'BTD6'],
+        ['Call of Duty: Black Ops III', 'Black Ops III', 'Black Ops 3', 'Call of Duty Black Ops 3', 'BO3'],
+        ['Call of Duty: Black Ops 6', 'Black Ops 6', 'BO6'],
+        ['Call of Duty: Modern Warfare 3', 'Modern Warfare 3', 'Modern Warfare III', 'Call of Duty Modern Warfare III', 'MW3'],
+        ['Five Nights at Freddy\'s 2', 'FNAF 2'],
+        ['Grand Theft Auto III', 'GTA III', 'GTA 3', 'Grand Theft Auto 3'],
+        'Mortal Kombat 11',
+      ],
+      coal: [
+        ['Dark Souls III', 'Dark Souls 3', 'DS3'],
+        ['Dark Souls II', 'Dark Souls 2'],
+        'Borderlands 2',
+        'Halo 4',
+        'Call of Duty 2',
+        'Street Fighter 6',
+        'Tekken 7',
+        'Tekken 8',
+        ['Final Fantasy X', 'Final Fantasy 10', 'FFX'],
+        'Persona 5',
+        'Mass Effect 2',
+        ['Diablo II', 'Diablo 2'],
+        ['Diablo III', 'Diablo 3'],
+        ['Diablo IV', 'Diablo 4'],
+        'Far Cry 5',
+        'Far Cry 3',
+        ['Assassin\'s Creed II', 'Assassin\'s Creed 2'],
+        'Titanfall 2',
+        'Battlefield 1',
+        'Battlefield 3',
+        'Battlefield 2042',
+        'Sonic the Hedgehog 2',
+        'Sonic the Hedgehog 3',
+        ['Super Mario Bros. 3', 'SMB3'],
+        'Splatoon 3',
+        'GoldenEye 007',
+        'Payday 2',
+        ['StarCraft II', 'StarCraft 2', 'SC2'],
+        ['Marvel\'s Spider-Man 2', 'Spider-Man 2'],
+        'Sonic Adventure 2',
+        ['Tony Hawk\'s Pro Skater 2', 'THPS2'],
+        'Luigi\'s Mansion 3',
+        'Super Mario Maker 2',
+        'Bayonetta 3',
+        'Devil May Cry 5',
+        ['Resident Evil 2', 'RE2'],
+        ['Resident Evil 3', 'RE3'],
+        'Angry Birds 2',
+        'Temple Run 2',
+        ['Gran Turismo 7', 'GT7'],
+        ['Forza Horizon 5', 'FH5'],
+        ['Forza Horizon 4', 'FH4'],
+        'Mario Kart 64',
+        'FIFA 21',
+        'FIFA 20',
+        'FIFA 19',
+        ['Final Fantasy XVI', 'Final Fantasy 16', 'FF16', 'FFXVI'],
+        ['Final Fantasy XV', 'Final Fantasy 15', 'FF15', 'FFXV'],
+        ['Kingdom Hearts III', 'Kingdom Hearts 3', 'KH3'],
+        'Mortal Kombat 1',
+        'Borderlands 3',
+        ['Call of Duty: Black Ops 4', 'Black Ops 4', 'BO4'],
+        ['Clair Obscur: Expedition 33', 'Expedition 33'],
+        ['Five Nights at Freddy\'s 3', 'FNAF 3'],
+        ['Five Nights at Freddy\'s 4', 'FNAF 4'],
+        ['Super Mario Bros. 2', 'SMB2'],
+        ['Shin Megami Tensei: Persona 4', 'Persona 4'],
+        ['Resident Evil 5', 'RE5'],
+        ['Resident Evil 6', 'RE6'],
+        'Watch Dogs 2',
+        'Far Cry 4',
+        'Far Cry 6',
+        'NBA 2K25',
+        'NBA 2K24',
+      ],
+      iron: [
+        'Call of Duty 3',
+        'Street Fighter V',
+        'Tekken 3',
+        ['Kingdom Hearts II', 'Kingdom Hearts 2'],
+        'Persona 3',
+        'Mass Effect 3',
+        'Doom 3',
+        ['Sid Meier\'s Civilization VI', 'Civilization VI', 'Civilization 6', 'Civ VI', 'Civ 6'],
+        'Hitman 3',
+        ['God of War III', 'God of War 3'],
+        'Gears of War 2',
+        'Gears 5',
+        'Silent Hill 2',
+        'Battlefield 2',
+        'Super Mario Galaxy 2',
+        'Pikmin 4',
+        'Splatoon 2',
+        'Yakuza 0',
+        ['Quake II', 'Quake 2'],
+        ['RollerCoaster Tycoon 2', 'RCT2'],
+        'BioShock 2',
+        'Dead Space 2',
+        'Max Payne 3',
+        'Donkey Kong 64',
+        'Payday 3',
+        ['Path of Exile 2', 'PoE2'],
+        ['Age of Empires IV', 'Age of Empires 4', 'AoE4'],
+        ['Crusader Kings III', 'Crusader Kings 3', 'CK3'],
+        ['Europa Universalis IV', 'Europa Universalis 4', 'EU4'],
+        ['Hearts of Iron IV', 'Hearts of Iron 4', 'HOI4'],
+        ['Kingdom Come: Deliverance II', 'Kingdom Come Deliverance 2', 'KCD2'],
+        ['Tony Hawk\'s Pro Skater 3', 'THPS3'],
+        'Bayonetta 2',
+        'Devil May Cry 4',
+        ['Forza Motorsport 7'],
+        'Tetris 99',
+        'Star Fox 64',
+        'Mario Kart 7',
+        'FIFA 18',
+        'FIFA 17',
+        ['Final Fantasy VI', 'Final Fantasy 6', 'FF6', 'FFVI'],
+        ['Final Fantasy VIII', 'Final Fantasy 8', 'FF8', 'FFVIII'],
+        ['Final Fantasy IX', 'Final Fantasy 9', 'FF9', 'FFIX'],
+        ['Final Fantasy XII', 'Final Fantasy 12', 'FF12', 'FFXII'],
+        ['Final Fantasy XIII', 'Final Fantasy 13', 'FF13', 'FFXIII'],
+        ['Mortal Kombat X', 'MKX'],
+        'Mortal Kombat II',
+        'Fallout 2',
+        ['Grand Theft Auto 2', 'GTA 2'],
+        'Hitman 2',
+        'Saints Row 2',
+        ['Saints Row IV', 'Saints Row 4'],
+        'Just Cause 2',
+        'Just Cause 3',
+        'Just Cause 4',
+        ['Assassin\'s Creed III', 'Assassin\'s Creed 3'],
+        'Dead Rising 2',
+      ],
+      gold: [
+        'Pikmin 2',
+        'Xenoblade Chronicles 3',
+        'Xenoblade Chronicles 2',
+        'Spelunky 2',
+        ['Hades II', 'Hades 2'],
+        'Quake 4',
+        ['Unreal Tournament 2004', 'UT2004'],
+        'RollerCoaster Tycoon 3',
+        'SimCity 2000',
+        'SimCity 4',
+        'Dead Space 3',
+        ['Total War: Warhammer III', 'Total War Warhammer 3'],
+        'Victoria 3',
+        ['Cities: Skylines II', 'Cities Skylines 2'],
+        ['Jak II', 'Jak 2'],
+        'Jak 3',
+        ['Pokémon Black Version 2', 'Pokemon Black 2'],
+        ['Pokémon White Version 2', 'Pokemon White 2'],
+        'Mario Party 2',
+        'Pokémon Stadium 2',
+        'Phantasy Star Online 2',
+      ],
+      emerald: [
+        ['Shenmue III', 'Shenmue 3'],
+        'System Shock 2',
+        'SimCity 3000',
+        ['Darkest Dungeon II', 'Darkest Dungeon 2'],
+        ['Kerbal Space Program 2', 'KSP2'],
+        'Pac-Man 99',
+        'F-Zero 99',
+        'Super Mario Bros. 35',
+        'Doom 64',
+      ],
+      diamond: [
+        ['killer7', 'Killer 7'],
+        '1942',
+        'Mother 3',
+        'Pathologic 2',
+        'Wave Race 64',
+        'Pilotwings 64',
+        ['Victoria II', 'Victoria 2'],
+      ],
+      painite: [
+        'Space Station 13',
+        'Hylics 2',
+      ],
+    },
+  },
+
+  {
+    id: 'africa',
+    text: 'Name a country in Africa',
+    note: 'Any of the 54 UN member states in Africa.',
+    decoys: ['Iberia'],
+    tiers: {
+      dirt: ['Egypt', 'Nigeria', 'South Africa', 'Kenya'],
+      stone: ['Morocco', 'Ethiopia', 'Ghana', 'Algeria', 'Madagascar'],
+      coal: [
+        'Tunisia', 'Libya', 'Sudan', 'Somalia', 'Uganda', 'Tanzania', 'Zimbabwe', 'Senegal', 'Cameroon',
+        ['Democratic Republic of the Congo', 'DR Congo', 'DRC', 'Congo-Kinshasa', 'Congo'],
+      ],
+      iron: [
+        'Angola', 'Mozambique', 'Zambia', 'Namibia', 'Botswana', 'Rwanda', 'Mali',
+        ['Ivory Coast', 'Côte d\'Ivoire'],
+        ['Republic of the Congo', 'Congo Republic', 'Congo-Brazzaville', 'Congo'],
+        'Niger', 'Liberia', 'Sierra Leone', 'South Sudan', 'Chad',
+      ],
+      gold: [
+        'Malawi', 'Burkina Faso', 'Benin', 'Togo', 'Guinea', 'Gabon', 'Mauritania', 'Eritrea', 'Lesotho',
+        'Burundi', ['Central African Republic', 'CAR'], 'Mauritius', ['Gambia', 'The Gambia'],
+      ],
+      emerald: [
+        'Djibouti', 'Seychelles', ['Cape Verde', 'Cabo Verde'], ['Eswatini', 'Swaziland'],
+        'Equatorial Guinea', 'Guinea-Bissau', 'Comoros',
+      ],
+      diamond: [['São Tomé and Príncipe', 'Sao Tome', 'Sao Tome & Principe']],
+    },
+  },
+
+  {
+    id: 'us-capital',
+    text: 'Name a US state capital',
+    note: 'The capital city of any of the 50 states.',
+    tiers: {
+      dirt: ['Boston', 'Austin', 'Atlanta', 'Denver', 'Phoenix', 'Honolulu'],
+      stone: ['Sacramento', 'Nashville', 'Indianapolis', 'Salt Lake City', 'Albany', 'Oklahoma City', 'Columbus', 'Tallahassee'],
+      coal: ['Springfield', 'Richmond', 'Raleigh', 'Baton Rouge', 'Santa Fe', 'Boise', 'Little Rock', ['Saint Paul', 'St. Paul'], 'Madison'],
+      iron: ['Providence', 'Hartford', 'Des Moines', 'Lansing', 'Harrisburg', 'Trenton', 'Annapolis', 'Juneau', 'Olympia'],
+      gold: ['Columbia', 'Charleston', 'Montgomery', 'Jackson', 'Lincoln', 'Topeka', 'Carson City', 'Cheyenne', 'Salem'],
+      emerald: ['Helena', 'Bismarck', 'Frankfort', 'Concord', 'Augusta', 'Dover', 'Jefferson City'],
+      diamond: ['Pierre', 'Montpelier'],
+    },
+  },
+
+  {
+    id: 'element',
+    text: 'Name a chemical element',
+    note: 'Any of the 118 named elements.',
+    tiers: {
+      dirt: ['Hydrogen', 'Oxygen', 'Carbon', 'Gold', 'Iron', 'Helium', 'Nitrogen', 'Silver'],
+      stone: [
+        'Copper', 'Sodium', 'Calcium', 'Lead', 'Zinc', ['Aluminium', 'Aluminum'], 'Neon', 'Uranium', 'Chlorine',
+        'Mercury', 'Potassium', 'Platinum', 'Lithium', 'Magnesium', ['Sulfur', 'Sulphur'], 'Tin', 'Silicon',
+        'Nickel', 'Titanium',
+      ],
+      coal: [
+        'Phosphorus', 'Fluorine', 'Argon', 'Plutonium', 'Iodine', 'Cobalt', 'Chromium', 'Tungsten', 'Krypton',
+        'Radium', 'Xenon', 'Radon', 'Manganese', 'Boron', 'Beryllium', 'Bromine', 'Arsenic', 'Barium',
+      ],
+      iron: [
+        'Strontium', 'Cadmium', 'Palladium', 'Bismuth', 'Antimony', 'Selenium', 'Vanadium', 'Molybdenum',
+        'Gallium', 'Germanium', 'Osmium', 'Iridium', ['Caesium', 'Cesium'], 'Francium', 'Polonium', 'Thorium',
+        'Einsteinium', 'Americium', 'Rubidium', 'Scandium', 'Zirconium',
+      ],
+      gold: [
+        'Indium', 'Tellurium', 'Neodymium', 'Rhodium', 'Ruthenium', 'Tantalum', 'Niobium', 'Thallium',
+        'Yttrium', 'Lanthanum', 'Cerium', 'Europium', 'Gadolinium', 'Curium', 'Nobelium', 'Fermium',
+        'Mendelevium', 'Astatine', 'Technetium', 'Neptunium', 'Californium', 'Berkelium', 'Oganesson',
+        'Tennessine', 'Nihonium', 'Moscovium', 'Flerovium', 'Livermorium', 'Copernicium',
+      ],
+      emerald: [
+        'Hafnium', 'Rhenium', 'Praseodymium', 'Promethium', 'Samarium', 'Terbium', 'Dysprosium', 'Erbium',
+        'Ytterbium', 'Actinium', 'Lawrencium', 'Rutherfordium', 'Seaborgium',
+      ],
+      diamond: [
+        'Holmium', 'Thulium', 'Lutetium', 'Protactinium', 'Dubnium', 'Bohrium', 'Hassium', 'Meitnerium',
+        'Darmstadtium', 'Roentgenium',
+      ],
+    },
+  },
+
+  {
+    id: 'moon',
+    text: 'Name a moon in our solar system',
+    note: 'A named natural satellite of a planet or a dwarf planet (including Earth\'s Moon).',
+    decoys: ['Titanic', 'Europe', 'Sharon'],
+    tiers: {
+      dirt: [['The Moon', 'Luna', 'Earth\'s Moon'], 'Titan', 'Europa', 'Io'],
+      stone: ['Ganymede', 'Callisto', 'Phobos', 'Deimos', 'Enceladus', 'Triton', 'Charon'],
+      coal: ['Mimas', 'Oberon', 'Titania', 'Miranda', 'Rhea', 'Iapetus', 'Dione'],
+      iron: ['Tethys', 'Umbriel', 'Ariel', 'Hyperion', 'Phoebe', 'Nereid', 'Amalthea'],
+      gold: ['Proteus', 'Puck', 'Janus', 'Epimetheus', 'Pandora', 'Prometheus', 'Himalia', 'Nix', 'Hydra', 'Dysnomia'],
+      emerald: [
+        'Pan', 'Atlas', 'Metis', 'Thebe', 'Adrastea', 'Larissa', 'Galatea', 'Despina', 'Thalassa', 'Naiad',
+        'Cordelia', 'Ophelia', 'Sycorax', 'Caliban', 'Kerberos', 'Styx',
+      ],
+      diamond: [
+        ['Hiʻiaka', 'Hiiaka'], 'Namaka', 'Ymir', 'Daphnis', 'Methone', 'Pallene', 'Mab', 'Cupid', 'Perdita',
+        'Halimede', 'Psamathe', 'Neso',
+      ],
+      painite: ['Hippocamp', 'Aegaeon'],
+    },
+  },
+
+  {
+    id: 'bone',
+    text: 'Name a bone in the human body',
+    note: 'A named bone or bone group of the adult skeleton. Everyday names (kneecap, shinbone) count.',
+    tiers: {
+      dirt: [['Femur', 'Thighbone'], ['Skull', 'Cranium'], ['Rib', 'Ribs']],
+      stone: [
+        ['Tibia', 'Shinbone'], 'Fibula', 'Humerus', 'Radius', 'Ulna',
+        ['Hip bone', 'Pelvic bone', 'Coxal bone', 'Os coxae', 'Innominate bone', 'Pelvis'],
+        ['Mandible', 'Jawbone', 'Jaw', 'Lower jaw'], ['Vertebra', 'Vertebrae', 'Backbone'], ['Patella', 'Kneecap'],
+        ['Clavicle', 'Collarbone'], ['Sternum', 'Breastbone'], ['Scapula', 'Shoulder blade'],
+      ],
+      coal: [
+        ['Coccyx', 'Tailbone'], 'Sacrum', ['Phalanges', 'Phalanx', 'Finger bone', 'Toe bone'],
+        ['Metacarpal', 'Metacarpals'], ['Metatarsal', 'Metatarsals'], ['Maxilla', 'Upper jaw'],
+        ['Carpal', 'Carpals', 'Wrist bone'], ['Tarsal', 'Tarsals'], ['Stapes', 'Stirrup', 'Ear bone'],
+      ],
+      iron: [
+        ['Calcaneus', 'Heel bone'], ['Talus', 'Ankle bone', 'Astragalus'],
+        ['Zygomatic bone', 'Zygomatic', 'Cheekbone', 'Zygoma', 'Malar bone'], 'Nasal bone', 'Frontal bone',
+        'Parietal bone', 'Occipital bone', 'Temporal bone', ['Hyoid', 'Hyoid bone'], ['Incus', 'Anvil', 'Ear bone'],
+        ['Malleus', 'Hammer', 'Ear bone'], ['Atlas', 'C1 vertebra'], ['Axis', 'C2 vertebra'],
+      ],
+      gold: [
+        'Scaphoid', 'Lunate', 'Sphenoid', 'Ethmoid', 'Vomer', 'Navicular', 'Cuboid', 'Lacrimal bone',
+        'Palatine bone', 'Hamate', 'Pisiform', 'Trapezium', 'Capitate', ['Cuneiform', 'Cuneiforms'],
+      ],
+      emerald: ['Triquetrum', 'Trapezoid', ['Inferior nasal concha', 'Inferior turbinate']],
+      diamond: ['Fabella'],
+    },
+  },
+
+  {
+    id: 'shakespeare',
+    text: 'Name a play by William Shakespeare',
+    note: 'The 36 First Folio plays, Pericles, The Two Noble Kinsmen or Edward III. Name the part for the history plays that have several.',
+    decoys: ['Hamnet'],
+    tiers: {
+      dirt: [['Romeo and Juliet'], 'Hamlet', 'Macbeth'],
+      stone: ['Othello', 'King Lear', 'A Midsummer Night\'s Dream', 'Julius Caesar', 'The Tempest'],
+      coal: ['Much Ado About Nothing', ['Twelfth Night', 'Twelfth Night, or What You Will'], 'The Merchant of Venice', 'The Taming of the Shrew', 'As You Like It'],
+      iron: [
+        ['Richard III', 'Richard 3'], 'Antony and Cleopatra', ['Henry V', 'Henry 5'], 'The Comedy of Errors',
+        'The Winter\'s Tale', 'The Merry Wives of Windsor', ['Richard II', 'Richard 2'],
+      ],
+      gold: [
+        'Coriolanus', 'Titus Andronicus', 'Measure for Measure', 'All\'s Well That Ends Well',
+        ['Henry IV, Part 1', 'Henry IV Part One', '1 Henry IV', 'Henry 4 Part 1', 'Henry IV', 'Henry 4'],
+        ['Henry IV, Part 2', 'Henry IV Part Two', '2 Henry IV', 'Henry 4 Part 2', 'Henry IV', 'Henry 4'],
+        'Troilus and Cressida', ['Love\'s Labour\'s Lost', 'Love\'s Labor\'s Lost'], 'The Two Gentlemen of Verona',
+        'Timon of Athens',
+      ],
+      emerald: [
+        'Cymbeline', ['Pericles, Prince of Tyre', 'Pericles'], 'King John',
+        ['Henry VI, Part 1', 'Henry VI Part One', '1 Henry VI', 'Henry 6 Part 1', 'Henry VI', 'Henry 6'],
+        ['Henry VI, Part 2', 'Henry VI Part Two', '2 Henry VI', 'Henry 6 Part 2', 'Henry VI', 'Henry 6'],
+        ['Henry VI, Part 3', 'Henry VI Part Three', '3 Henry VI', 'Henry 6 Part 3', 'Henry VI', 'Henry 6'],
+        ['Henry VIII', 'Henry 8', 'All Is True'],
+      ],
+      diamond: ['The Two Noble Kinsmen'],
+      painite: [['Edward III', 'Edward 3']],
+    },
+  },
+
+  {
+    id: 'nfl',
+    text: 'Name an NFL team',
+    note: 'Any of the 32 current teams, by full name, nickname or (if it\'s the only team there) city.',
+    decoys: ['Pacers'],
+    tiers: {
+      dirt: [
+        ['Dallas Cowboys', 'Cowboys', 'Dallas'], ['New England Patriots', 'Patriots', 'Pats', 'New England'],
+        ['Kansas City Chiefs', 'Chiefs', 'Kansas City', 'KC Chiefs'], ['Green Bay Packers', 'Packers', 'Green Bay'],
+      ],
+      stone: [
+        ['Pittsburgh Steelers', 'Steelers', 'Pittsburgh'], ['San Francisco 49ers', '49ers', 'Niners', 'San Francisco', 'SF 49ers'],
+        ['Philadelphia Eagles', 'Eagles', 'Philadelphia'], ['New York Giants', 'Giants', 'NY Giants', 'New York', 'NY'],
+        ['Chicago Bears', 'Bears', 'Chicago'], ['Denver Broncos', 'Broncos', 'Denver'],
+      ],
+      coal: [
+        ['Miami Dolphins', 'Dolphins', 'Miami'], ['Seattle Seahawks', 'Seahawks', 'Seattle'],
+        ['Las Vegas Raiders', 'Raiders', 'Las Vegas', 'Vegas'], ['Buffalo Bills', 'Bills', 'Buffalo'],
+        ['Baltimore Ravens', 'Ravens', 'Baltimore'], ['New York Jets', 'Jets', 'NY Jets', 'New York', 'NY'],
+        ['Los Angeles Rams', 'Rams', 'LA Rams', 'Los Angeles', 'LA'], ['Detroit Lions', 'Lions', 'Detroit'],
+      ],
+      iron: [
+        ['Minnesota Vikings', 'Vikings', 'Minnesota'], ['New Orleans Saints', 'Saints', 'New Orleans'],
+        ['Cincinnati Bengals', 'Bengals', 'Cincinnati'], ['Cleveland Browns', 'Browns', 'Cleveland'],
+        ['Tampa Bay Buccaneers', 'Buccaneers', 'Bucs', 'Tampa Bay', 'Tampa'], ['Indianapolis Colts', 'Colts', 'Indianapolis'],
+        ['Atlanta Falcons', 'Falcons', 'Atlanta'],
+      ],
+      gold: [
+        ['Los Angeles Chargers', 'Chargers', 'LA Chargers', 'Los Angeles', 'LA'], ['Arizona Cardinals', 'Cardinals', 'Arizona'],
+        ['Carolina Panthers', 'Panthers', 'Carolina'], ['Houston Texans', 'Texans', 'Houston'],
+        ['Tennessee Titans', 'Titans', 'Tennessee'], ['Washington Commanders', 'Commanders', 'Washington'],
+      ],
+      emerald: [['Jacksonville Jaguars', 'Jaguars', 'Jags', 'Jacksonville']],
+    },
+  },
+
+  {
+    id: 'constellation',
+    text: 'Name a constellation',
+    note: 'One of the 88 constellations recognised by the International Astronomical Union. Asterisms like the Big Dipper don\'t count.',
+    tiers: {
+      dirt: ['Orion', ['Ursa Major', 'Great Bear'], ['Ursa Minor', 'Little Bear']],
+      stone: [
+        'Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', ['Scorpius', 'Scorpio'], 'Sagittarius',
+        ['Capricornus', 'Capricorn'], 'Aquarius', 'Pisces',
+      ],
+      coal: [
+        'Cassiopeia', 'Pegasus', 'Andromeda', 'Draco', 'Cygnus', 'Hercules', 'Perseus', 'Lyra',
+        ['Crux', 'Southern Cross'], 'Centaurus', 'Canis Major', 'Canis Minor', 'Aquila', 'Phoenix',
+      ],
+      iron: [
+        'Cepheus', 'Boötes', 'Auriga', 'Ophiuchus', 'Hydra', 'Corona Borealis', 'Lupus', 'Pavo', 'Corvus',
+        'Delphinus', 'Lepus', 'Monoceros', 'Eridanus', 'Carina', 'Columba', 'Serpens',
+      ],
+      gold: [
+        'Vela', 'Puppis', 'Ara', 'Corona Australis', 'Grus', 'Tucana', 'Indus', 'Cetus', 'Lacerta', 'Lynx',
+        'Vulpecula', 'Sagitta', 'Camelopardalis', 'Coma Berenices', 'Sculptor', 'Fornax', 'Piscis Austrinus',
+        'Triangulum', 'Musca', 'Dorado', 'Apus', 'Chamaeleon', 'Hydrus', 'Volans',
+      ],
+      emerald: [
+        'Crater', 'Equuleus', 'Horologium', 'Leo Minor', 'Microscopium', 'Norma', 'Octans', 'Pictor',
+        'Reticulum', 'Scutum', 'Sextans', 'Telescopium', 'Triangulum Australe', 'Canes Venatici',
+      ],
+      diamond: ['Caelum', 'Mensa', 'Antlia', 'Pyxis', 'Circinus'],
+    },
+  },
+
+  {
+    id: 'best-picture',
+    text: 'Name a film that won the Oscar for Best Picture',
+    note: 'Any Academy Award winner for Best Picture (Outstanding Picture in the early years), 1929 to 2025.',
+    decoys: ['Hamnet'],
+    tiers: {
+      dirt: ['Titanic', 'The Godfather', 'Forrest Gump', 'Gladiator'],
+      stone: [
+        'Oppenheimer', 'Parasite', 'Casablanca', 'The Silence of the Lambs', 'Schindler\'s List',
+        ['The Lord of the Rings: The Return of the King', 'Return of the King', 'Lord of the Rings Return of the King', 'LOTR Return of the King'],
+        'Braveheart', 'Gone with the Wind', ['Everything Everywhere All at Once', 'EEAAO'],
+      ],
+      coal: [
+        ['The Godfather Part II', 'Godfather 2', 'The Godfather Part 2'], 'Rocky', 'One Flew Over the Cuckoo\'s Nest',
+        'Slumdog Millionaire', 'The Departed', 'No Country for Old Men', 'Moonlight', 'The Shape of Water',
+        'Green Book', 'Argo', 'The King\'s Speech', ['Birdman', 'Birdman or (The Unexpected Virtue of Ignorance)'],
+        'CODA', 'Nomadland', 'Anora', 'A Beautiful Mind', 'American Beauty',
+      ],
+      iron: [
+        'Rain Man', 'Amadeus', 'Ben-Hur', 'The Sound of Music', 'West Side Story', 'Lawrence of Arabia',
+        'Unforgiven', 'Dances with Wolves', 'Chicago', 'Million Dollar Baby', 'Crash', 'The Hurt Locker',
+        'The Artist', ['12 Years a Slave', 'Twelve Years a Slave'], 'Spotlight', 'Annie Hall', 'Platoon',
+        'Driving Miss Daisy', 'Shakespeare in Love', 'The Deer Hunter', 'Gandhi',
+      ],
+      gold: [
+        ['Kramer vs. Kramer', 'Kramer versus Kramer'], 'Ordinary People', 'Terms of Endearment', 'Out of Africa',
+        'The Last Emperor', 'The English Patient', 'Midnight Cowboy', 'Patton', 'The French Connection',
+        'The Sting', 'The Apartment', 'On the Waterfront', 'From Here to Eternity', 'All About Eve',
+        'It Happened One Night', 'My Fair Lady', 'In the Heat of the Night', 'Chariots of Fire', 'Oliver!',
+        'The Bridge on the River Kwai', 'Rebecca', 'An American in Paris', 'All Quiet on the Western Front',
+      ],
+      emerald: [
+        'Marty', 'Gigi', 'Tom Jones', 'A Man for All Seasons', 'The Best Years of Our Lives',
+        'How Green Was My Valley', 'Mrs. Miniver', 'Going My Way', 'The Lost Weekend', 'Gentleman\'s Agreement',
+        'Hamlet', 'All the King\'s Men', 'The Greatest Show on Earth',
+        ['Around the World in 80 Days', 'Around the World in Eighty Days'], 'Grand Hotel', 'Mutiny on the Bounty',
+        'The Great Ziegfeld', 'You Can\'t Take It with You',
+      ],
+      diamond: ['Wings', 'The Broadway Melody', 'Cavalcade', 'Cimarron', 'The Life of Emile Zola'],
+    },
+  },
+];
+
+export const PROMPTS = RAW.map(expand);

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#1a120c" />
+  <meta name="description" content="Dig: a trivia mining game. Name an answer to each prompt; the more niche it is, the rarer the ore you mine and the deeper you dig." />
+  <!-- The working title is set from GAME_NAME in js/config.js at start-up. -->
+  <title>Dig</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231a120c'/%3E%3Cpath d='M8 30h48v26H8z' fill='%235a3d26'/%3E%3Cpath d='M30 38l6-6 6 6-6 6z' fill='%236ee7f9'/%3E%3Cpath d='M14 12l20 20' stroke='%23d8a07a' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M8 18c6-10 18-12 26-6' fill='none' stroke='%239a9a9a' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <main id="app">
+    <section id="screen-start" class="screen">
+      <h1 class="game-name">Dig</h1>
+      <p class="tagline">Name an answer. The more niche it is, the rarer the ore and the deeper you dig.</p>
+      <ol class="tier-key" id="tier-key" aria-label="Ore tiers, most common first"></ol>
+      <ul class="rules">
+        <li><b id="rule-count">7</b> prompts, <b id="rule-seconds">25</b> seconds each.</li>
+        <li>One answer per prompt. A wrong answer is a cave-in: 0 points.</li>
+        <li>Spelling must be close: one slip is forgiven on longer answers only.</li>
+      </ul>
+      <button id="btn-start" type="button" class="primary">Start digging</button>
+    </section>
+
+    <section id="screen-play" class="screen" hidden>
+      <header class="hud">
+        <div class="hud-item"><small>prompt</small><b id="hud-count">1/7</b></div>
+        <div class="hud-item"><small>depth</small><b><span id="hud-depth">0</span> m</b></div>
+        <div class="hud-item"><small>time</small><b id="hud-time">25</b></div>
+      </header>
+      <div class="timer" aria-hidden="true"><div id="timer-bar" class="timer-bar"></div></div>
+
+      <h2 id="prompt-text" class="prompt-text"></h2>
+      <p id="prompt-note" class="prompt-note"></p>
+
+      <form id="answer-form" class="answer-form" autocomplete="off">
+        <label class="visually-hidden" for="answer">Your answer</label>
+        <input id="answer" name="answer" type="text" inputmode="text" enterkeyhint="go"
+               autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+               maxlength="80" placeholder="Type an answer, press Enter" />
+        <button id="btn-submit" type="submit" class="primary">Dig</button>
+      </form>
+
+      <div id="result" class="result" aria-live="polite" hidden>
+        <p class="result-head"><span id="result-chip" class="chip"></span> <b id="result-points"></b></p>
+        <p id="result-detail" class="result-detail"></p>
+        <button id="btn-next" type="button" class="primary">Next <kbd>Enter</kbd></button>
+      </div>
+    </section>
+
+    <section id="screen-summary" class="screen" hidden>
+      <h2>Run over</h2>
+      <p class="final">You dug <b><span id="final-depth">0</span> m</b> deep <span class="muted">(<span id="final-points">0</span> points)</span></p>
+      <ol id="summary-list" class="summary-list"></ol>
+      <button id="btn-again" type="button" class="primary">Dig again <kbd>Enter</kbd></button>
+    </section>
+  </main>
+  <noscript><p class="noscript">Dig needs JavaScript.</p></noscript>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

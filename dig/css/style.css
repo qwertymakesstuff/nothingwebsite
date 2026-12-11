@@ -1,0 +1,70 @@
+/* Dig, Phase 1: plain functional layout. Mining art and animation come in Phase 2. */
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+html { background: #120c08; }
+body {
+  background: linear-gradient(#2a1d13, #120c08 600px) no-repeat, #120c08;
+  color: #f4ece2;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.4;
+  -webkit-tap-highlight-color: transparent;
+}
+#app { max-width: 640px; margin: 0 auto; padding: max(16px, env(safe-area-inset-top)) 16px 32px; }
+[hidden] { display: none !important; }
+.muted { color: #b8a898; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+h1, h2 { margin: 0.2em 0 0.4em; line-height: 1.15; }
+.game-name { font-size: clamp(2.4rem, 9vw, 3.6rem); letter-spacing: 0.04em; }
+.tagline { color: #d8c8b6; }
+
+button { font: inherit; cursor: pointer; border-radius: 10px; border: 0; padding: 0.7em 1.2em; }
+button.primary { background: #e0a050; color: #1a120c; font-weight: 700; }
+button.primary:hover { background: #f0b462; }
+button:focus-visible, input:focus-visible { outline: 3px solid #6ee7f9; outline-offset: 2px; }
+kbd { font: 0.75em ui-monospace, monospace; border: 1px solid currentColor; border-radius: 4px; padding: 0 0.3em; opacity: 0.7; }
+
+.tier-key { list-style: none; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; margin: 1em 0; }
+.tier-key li { font-size: 0.85rem; }
+.rules { padding-left: 1.2em; color: #d8c8b6; }
+#btn-start { width: 100%; font-size: 1.15rem; margin-top: 0.5em; }
+
+.chip {
+  display: inline-block; border-radius: 999px; padding: 0.15em 0.7em; font-weight: 700;
+  background: var(--tier, #555); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+.chip.miss { background: #7a2e22; }
+.chip.timeout { background: #5a4a6a; }
+
+.hud { display: flex; justify-content: space-between; gap: 8px; }
+.hud-item { background: rgba(255, 255, 255, 0.06); border-radius: 8px; padding: 0.35em 0.7em; min-width: 5.5em; }
+.hud-item small { display: block; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.08em; color: #b8a898; }
+.hud-item b { font-variant-numeric: tabular-nums; font-size: 1.15rem; }
+.timer { height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; margin: 10px 0 18px; overflow: hidden; }
+.timer-bar { height: 100%; width: 100%; background: #e0a050; transform-origin: left; }
+.timer-bar.low { background: #e05a40; }
+
+.prompt-text { font-size: clamp(1.35rem, 5vw, 1.8rem); }
+.prompt-note { color: #b8a898; font-size: 0.9rem; margin-top: 0; }
+
+.answer-form { display: flex; gap: 8px; margin: 16px 0; }
+.answer-form input {
+  flex: 1; min-width: 0; font: inherit; font-size: 18px; /* 16px+ stops iOS zooming on focus */
+  padding: 0.6em 0.75em; border-radius: 10px; border: 2px solid #5a4636; background: #1d140d; color: #fff;
+}
+.answer-form input[readonly] { opacity: 0.6; }
+
+.result { background: rgba(255, 255, 255, 0.06); border-radius: 12px; padding: 12px 14px; }
+.result-head { margin: 0 0 6px; font-size: 1.15rem; }
+.result-detail { margin: 0 0 10px; color: #d8c8b6; }
+
+.final { font-size: 1.25rem; }
+.summary-list { padding-left: 1.4em; }
+.summary-list > li { margin-bottom: 14px; }
+.summary-list .s-prompt { font-weight: 700; }
+.summary-list .s-line { margin: 2px 0; }
+.summary-list .s-best { color: #b8a898; font-size: 0.9rem; }
+.summary-list .s-best .chip { font-size: 0.75rem; padding: 0.05em 0.5em; }
+#btn-again { width: 100%; font-size: 1.1rem; }
+.noscript { text-align: center; padding: 2em; }

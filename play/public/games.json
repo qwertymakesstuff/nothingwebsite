@@ -232,6 +232,13 @@
     "group": "puzzles"
   },
   {
+    "name": "Dig",
+    "image": "banners/dig.svg",
+    "url": "https://missing.website/dig/",
+    "description": "Trivia mining: name an answer to each prompt against the clock. Obvious answers are dirt; the more niche yours is, the rarer the ore and the deeper you dig.",
+    "group": "puzzles"
+  },
+  {
     "name": "Little Acre",
     "image": "banners/little-acre.svg",
     "url": "https://missing.website/little-acre/",
