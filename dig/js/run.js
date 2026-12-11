@@ -87,8 +87,15 @@ export function expire(run, now) {
   return withResult(run, timeoutResult(run.promptIds[run.index]), now);
 }
 
+// Enter is ignored for advanceGuardMs after a result (so a double press can't skip it), and for
+// timeoutGuardMs after a timeout (so someone typing through the deadline sees "Time's up").
+export function advanceGuardFor(run, config = CONFIG) {
+  const last = run.results[run.results.length - 1];
+  return last && last.status === 'timeout' ? Math.max(config.timeoutGuardMs, config.advanceGuardMs) : config.advanceGuardMs;
+}
+
 export function canAdvance(run, now, config = CONFIG) {
-  return run.phase === 'result' && now - run.resultAt >= config.advanceGuardMs;
+  return run.phase === 'result' && now - run.resultAt >= advanceGuardFor(run, config);
 }
 
 export function advance(run, now, config = CONFIG) {

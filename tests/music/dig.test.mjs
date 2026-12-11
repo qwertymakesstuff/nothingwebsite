@@ -363,3 +363,198 @@ test('run: a full 7-prompt run, scoring and summary', () => {
     assert.ok(!row.nichest.includes(row.result.answer));
   });
 });
+
+// ── Phase 2: presentation config, effects, timeout guard, sound ─────────────────────────────
+const { OUTCOMES, ROCK_ZONES, FX_TIMING, MUTE_KEY } = await load('config.js');
+const { effectFor, effectKey, advanceFor, zoneAt, mix, tunnelSegments, TUNNEL_START } = await load('fx.js');
+const { ORE_SHAPES } = await load('art.js');
+const { createSound, loadMuted } = await load('sound.js');
+const { advanceGuardFor } = await load('run.js');
+
+const RESULTS = [
+  ...TIERS.map(t => ({ status: 'match', tier: t.id, points: t.points })),
+  { status: 'miss', tier: null, points: 0 },
+  { status: 'ambiguous', tier: null, points: 0 },
+  { status: 'timeout', tier: null, points: 0 },
+];
+
+test('config: every tier has visual and sound parameters, escalating with rarity', () => {
+  const shapes = new Set();
+  for (const t of TIERS) {
+    assert.ok(ORE_SHAPES.includes(t.fx.shape), `${t.id} shape`);
+    shapes.add(t.fx.shape);
+    for (const k of ['sparkles', 'glow', 'chips', 'advance', 'ores']) assert.equal(typeof t.fx[k], 'number', `${t.id}.fx.${k}`);
+    assert.ok(t.fx.advance > 0 && t.fx.ores > 0);
+    assert.ok(t.sfx.root > 0 && t.sfx.notes.length > 0 && ['sine', 'triangle', 'square', 'sawtooth'].includes(t.sfx.wave), t.id);
+    assert.match(t.color, /^#[0-9a-f]{6}$/);
+  }
+  assert.equal(shapes.size, TIERS.length, 'every tier has its own shape (readable without colour)');
+  for (let i = 1; i < TIERS.length; i++) {
+    assert.ok(TIERS[i].fx.sparkles >= TIERS[i - 1].fx.sparkles, 'sparkles never drop as tiers rise');
+    assert.ok(TIERS[i].fx.glow >= TIERS[i - 1].fx.glow);
+    assert.ok(TIERS[i].fx.advance > TIERS[i - 1].fx.advance, 'the tunnel advances by tier rank');
+  }
+  const ladder = TIERS.filter(t => t.id !== 'painite');
+  for (let i = 1; i < ladder.length; i++) {
+    assert.ok(ladder[i].sfx.root > ladder[i - 1].sfx.root, 'reveal pitch rises with the tier');
+    assert.ok(ladder[i].sfx.notes.length >= ladder[i - 1].sfx.notes.length, 'and gets brighter');
+    assert.ok(ladder[i].sfx.shimmer >= ladder[i - 1].sfx.shimmer);
+  }
+  assert.deepEqual(TIERS.map(t => t.fx.celebrate), [null, null, null, null, null, null, 'diamond', 'painite']);
+  assert.ok(FX_TIMING.celebrateMs.painite > FX_TIMING.celebrateMs.diamond, 'painite outlasts diamond');
+  assert.deepEqual(Object.keys(OUTCOMES).sort(), ['ambiguous', 'miss', 'timeout']);
+  for (const o of Object.values(OUTCOMES)) { assert.ok(o.name && o.color && o.fx); assert.equal(o.fx.advance, 0); }
+  assert.ok(FX_TIMING.impactMs < FX_TIMING.revealMs && FX_TIMING.revealMs < CONFIG.advanceGuardMs, 'the reveal shows before Enter can skip it');
+  assert.ok(CONFIG.timeoutGuardMs >= 1200);
+  assert.equal(CONFIG.urgentSeconds, 5);
+  assert.equal(MUTE_KEY, 'dig.muted');
+});
+
+test('config: rules are unchanged by Phase 2', () => {
+  assert.deepEqual(TIERS.map(t => t.points), [1, 3, 8, 20, 50, 120, 300, 1000]);
+  assert.equal(CONFIG.timerSeconds, 25);
+  assert.equal(CONFIG.promptsPerRun, 7);
+  assert.equal(CONFIG.minTypoLength, 6);
+  assert.equal(CONFIG.maxTypoDistance, 1);
+});
+
+test('effects: every result type maps to one distinct effect', () => {
+  const keys = RESULTS.map(effectKey);
+  assert.equal(new Set(keys).size, 11);
+  for (const r of RESULTS) {
+    const e = effectFor(r);
+    assert.ok(e.name && e.color && e.fx && e.durationMs > FX_TIMING.revealMs, e.key);
+    assert.equal(e.points, r.points);
+  }
+  assert.equal(effectFor(RESULTS[6]).durationMs, FX_TIMING.revealMs + FX_TIMING.celebrateMs.diamond);
+  assert.equal(advanceFor({ status: 'miss' }), 0);
+  assert.equal(advanceFor({ status: 'timeout' }), 0);
+  assert.equal(advanceFor({ status: 'ambiguous' }), 0);
+  assert.equal(advanceFor({ status: 'match', tier: 'painite' }), TIERS.find(t => t.id === 'painite').fx.advance);
+  assert.throws(() => effectFor({ status: 'bogus' }));
+});
+
+test('rock zones: sorted, darker and denser along the tunnel, blended at boundaries', () => {
+  for (let i = 1; i < ROCK_ZONES.length; i++) {
+    assert.ok(ROCK_ZONES[i].from > ROCK_ZONES[i - 1].from);
+    assert.ok(ROCK_ZONES[i].dark > ROCK_ZONES[i - 1].dark);
+    assert.ok(ROCK_ZONES[i].pebbles > ROCK_ZONES[i - 1].pebbles);
+  }
+  assert.equal(zoneAt(0).name, ROCK_ZONES[0].name);
+  assert.equal(zoneAt(1000).name, ROCK_ZONES[ROCK_ZONES.length - 1].name);
+  const b = ROCK_ZONES[2].from;
+  assert.equal(zoneAt(b - 0.5).base, mix(ROCK_ZONES[1].base, ROCK_ZONES[2].base, 0.75));
+  assert.ok(zoneAt(b - 1).dark > ROCK_ZONES[1].dark && zoneAt(b - 1).dark < ROCK_ZONES[2].dark);
+  assert.equal(mix('#000000', '#ffffff', 0.5), '#808080');
+});
+
+test('tunnel segments: failures dig nothing, tiers dig by rank, segments are contiguous', () => {
+  const results = [
+    { status: 'match', tier: 'dirt', points: 1 }, { status: 'miss', points: 0 }, { status: 'match', tier: 'diamond', points: 50 },
+    { status: 'timeout', points: 0 }, { status: 'ambiguous', points: 0 }, { status: 'match', tier: 'painite', points: 100 },
+  ];
+  const segs = tunnelSegments(results);
+  assert.equal(segs.length, results.length);
+  assert.equal(segs[0].x0, TUNNEL_START);
+  for (let i = 1; i < segs.length; i++) assert.equal(segs[i].x0, segs[i - 1].x1);
+  for (const [i, s] of segs.entries()) {
+    assert.equal(s.index, i);
+    assert.ok(Math.abs(s.x1 - s.x0 - advanceFor(results[i])) < 1e-9);
+  }
+  assert.deepEqual(segs.map(s => s.key), ['dirt', 'miss', 'diamond', 'timeout', 'ambiguous', 'painite']);
+  // the longest possible run still ends inside the deepest zone's reach, so it always gets darker
+  const allPainite = tunnelSegments(Array(CONFIG.promptsPerRun).fill({ status: 'match', tier: 'painite', points: 100 }));
+  assert.ok(allPainite.at(-1).x1 > ROCK_ZONES.at(-1).from);
+});
+
+test('run: after a timeout, Enter is ignored for timeoutGuardMs; other results keep the short guard', () => {
+  let run = startRun(PROMPTS, { now: 0, rng: rng(4) });
+  run = expire(run, 25000);
+  assert.equal(advanceGuardFor(run), 1200);
+  for (const t of [25000, 25400, 26000, 26199]) assert.equal(canAdvance(run, t), false, `at +${t - 25000} ms`);
+  assert.equal(canAdvance(run, 26200), true);
+  run = advance(run, 26200);
+  run = submitGuess(run, PROMPTS, 'zzzzzzzz', 27000);
+  assert.equal(advanceGuardFor(run), CONFIG.advanceGuardMs);
+  assert.equal(canAdvance(run, 27400), true);
+  // a late submission is a timeout too, and gets the long guard
+  run = advance(run, 27400);
+  run = submitGuess(run, PROMPTS, 'anything', 27400 + 25000);
+  assert.equal(canAdvance(run, 27400 + 25000 + 1000), false);
+});
+
+// A minimal stand-in for the WebAudio API (same idea as Stick the Landing's tests).
+function fakeAudio() {
+  const made = { contexts: 0, sources: [], oscFreqs: [] };
+  const param = () => ({ value: 0, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} });
+  const node = extra => ({ connect() {}, disconnect() {}, ...extra });
+  class Ctx {
+    constructor() { made.contexts++; this.state = 'running'; this.currentTime = 0; this.sampleRate = 8000; this.destination = node(); }
+    createGain() { return node({ gain: param() }); }
+    createBiquadFilter() { return node({ frequency: param(), Q: param(), type: '' }); }
+    createBuffer(c, len) { return { getChannelData: () => new Float32Array(len) }; }
+    source(extra) { return node({ ...extra, start() {}, stop() { made.sources.push(this); } }); }
+    createOscillator() { const f = param(); const o = this.source({ frequency: { ...f, setValueAtTime: v => made.oscFreqs.push(v) }, type: '' }); return o; }
+    createBufferSource() { return this.source({ buffer: null }); }
+    resume() { this.state = 'running'; } suspend() { this.state = 'suspended'; }
+  }
+  const endAll = () => { for (const s of made.sources.splice(0)) s.onended?.(); };
+  return { Ctx, made, endAll };
+}
+function memStorage(init = {}) {
+  const m = new Map(Object.entries(init));
+  return { getItem: k => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), map: m };
+}
+
+test('sound: silent until a gesture unlocks it, every result type plays, nodes are released', () => {
+  const { Ctx, made, endAll } = fakeAudio();
+  const s = createSound({ AudioContextClass: Ctx, storage: memStorage() });
+  assert.equal(s.playResult(RESULTS[0]), false, 'nothing before unlock');
+  assert.equal(s.play('tick', 3), false);
+  assert.equal(made.contexts, 0, 'no AudioContext before the first gesture');
+  assert.equal(s.unlock(), true);
+  s.unlock();
+  assert.equal(made.contexts, 1, 'one context only');
+  const counts = [], freqs = [];
+  for (const r of RESULTS) {
+    const before = s.stats().made;
+    made.oscFreqs.length = 0;
+    assert.equal(s.playResult(r), true, effectKey(r));
+    counts.push(s.stats().made - before);
+    freqs.push(made.oscFreqs.slice());
+  }
+  for (const n of ['strike', 'diamond', 'painite', 'caveIn', 'ambiguous', 'timeout', 'tick']) assert.equal(s.play(n), true, n);
+  assert.equal(s.play('nope'), false);
+  // dirt to diamond: rarer tiers make more sound
+  for (let i = 1; i < 7; i++) assert.ok(counts[i] >= counts[i - 1], `tier ${i}`);
+  // painite has a sound of its own: only it plays the low drone; diamond's fanfare is its own too
+  freqs.forEach((f, i) => assert.equal(f.includes(73.4), i === 7, `drone only for painite (${effectKey(RESULTS[i])})`));
+  assert.ok(counts[6] > counts[5] + 8, 'diamond adds a fanfare on top of its reveal');
+  // every result type sounds different (its set of oscillator pitches)
+  const sigs = freqs.map((f, i) => i === 10 ? f.join() : f.filter(x => x !== 1900 && x !== 140).sort().join());
+  assert.equal(new Set(sigs).size, 11);
+  endAll();
+  assert.equal(s.stats().live, 0, 'every node ended and was released');
+});
+
+test('sound: mute is saved, survives a reload, and blocks the context and every sound', () => {
+  const storage = memStorage();
+  const { Ctx, made } = fakeAudio();
+  const s = createSound({ AudioContextClass: Ctx, storage });
+  assert.equal(s.isMuted(), false);
+  s.setMuted(true);
+  assert.equal(storage.getItem('dig.muted'), '1');
+  assert.equal(s.unlock(), false, 'muted: no context is created');
+  assert.equal(made.contexts, 0);
+  const reloaded = createSound({ AudioContextClass: Ctx, storage });
+  assert.equal(reloaded.isMuted(), true, 'mute persists');
+  assert.equal(reloaded.playResult(RESULTS[6]), false);
+  reloaded.setMuted(false);
+  assert.equal(storage.getItem('dig.muted'), '0');
+  assert.equal(reloaded.unlock(), true);
+  assert.equal(reloaded.playResult(RESULTS[6]), true);
+  reloaded.setMuted(true);
+  assert.equal(reloaded.playResult(RESULTS[6]), false, 'muting after unlock silences it');
+  assert.equal(loadMuted({ getItem() { throw new Error('blocked'); } }), false, 'unreadable storage falls back to sound on');
+  assert.equal(createSound({ AudioContextClass: undefined, storage: memStorage() }).unlock(), false, 'no WebAudio: silent no-op');
+});

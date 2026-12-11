@@ -1,4 +1,4 @@
-/* Dig, Phase 1: plain functional layout. Mining art and animation come in Phase 2. */
+/* Dig. Phase 1 layout, then the Phase 2 tunnel scene and effects at the end. */
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
@@ -68,3 +68,91 @@ kbd { font: 0.75em ui-monospace, monospace; border: 1px solid currentColor; bord
 .summary-list .s-best .chip { font-size: 0.75rem; padding: 0.05em 0.5em; }
 #btn-again { width: 100%; font-size: 1.1rem; }
 .noscript { text-align: center; padding: 2em; }
+
+/* ── Phase 2: tunnel scene, reveals, urgency, sound toggle, vein ─────────────────────────── */
+button.secondary { background: rgba(255, 255, 255, 0.08); color: #f4ece2; }
+button.secondary:hover { background: rgba(255, 255, 255, 0.14); }
+#screen-start .sound-toggle { width: 100%; margin-top: 10px; }
+.icon-btn {
+  align-self: stretch; min-width: 44px; padding: 0 0.6em; font-size: 1.2rem;
+  background: rgba(255, 255, 255, 0.06); color: #f4ece2;
+}
+.icon-btn[aria-pressed="true"] { color: #7d6f62; text-decoration: line-through; }
+.hud { align-items: stretch; }
+.hud-item { flex: 1; }
+
+/* The timer only draws attention in its last seconds. */
+.timer-bar { transition: background-color 0.3s; }
+.timer.urgent .timer-bar { background: #e05a40; animation: urgent-pulse 1s ease-in-out infinite; }
+.hud-time.urgent b { color: #ff8a70; }
+@keyframes urgent-pulse { 50% { opacity: 0.55; } }
+
+/* The tunnel fills the play screen, edge to edge, behind everything; the prompt, input and
+   result sit on solid panels so they stay readable over the rock. */
+html, body { overflow-x: hidden; }
+#screen-play { position: relative; min-height: calc(100svh - 48px); }
+#screen-play > :not(.scene) { position: relative; z-index: 1; }
+.scene {
+  position: absolute; z-index: 0; left: 50%; width: 100vw; transform: translateX(-50%);
+  top: calc(-1 * max(16px, env(safe-area-inset-top))); bottom: -32px; background: #6b4420;
+}
+.scene canvas { display: block; width: 100%; height: 100%; }
+/* narrow screens: a window onto the tunnel (height set by render.js fitScene) */
+.scene.window { bottom: auto; border-bottom: 3px solid #4a2c12; border-radius: 0 0 18px 18px; overflow: hidden; }
+.tunnel-band { position: relative; height: clamp(150px, 34vh, 320px); }
+@media (max-width: 520px) {
+  .tunnel-band { height: clamp(130px, 28vh, 220px); }
+}
+.hud-item, .icon-btn { background: rgba(26, 18, 12, 0.86); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.4); }
+.timer { background: rgba(26, 18, 12, 0.8); margin: 10px 0 0; }
+.play-panel {
+  background: rgba(26, 18, 12, 0.92); border: 2px solid #4a2c12; border-radius: 14px;
+  padding: 12px 14px 4px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+}
+.play-panel .prompt-text { margin-top: 0; }
+.play-panel .answer-form { margin: 12px 0; }
+.play-panel .result { margin-bottom: 10px; }
+.scene-label {
+  position: absolute; left: 50%; top: 8px; transform: translateX(-50%);
+  display: flex; gap: 0.5em; align-items: baseline; white-space: nowrap;
+  padding: 0.2em 0.8em; border-radius: 999px; background: var(--tier, #555);
+  color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); font-size: 1.05rem;
+  animation: label-in 0.3s var(--reveal-delay, 0ms) both;
+}
+.scene-label span { font-weight: 600; opacity: 0.9; }
+@keyframes label-in { from { opacity: 0; transform: translate(-50%, -8px) scale(0.9); } to { opacity: 1; transform: translate(-50%, 0) scale(1); } }
+/* The two special reveals: bigger, and clearly different from each other. */
+.scene-label.diamond { font-size: 1.35rem; background: linear-gradient(90deg, #6ee7f9, #e9fdff, #6ee7f9); color: #063845; text-shadow: none; box-shadow: 0 0 18px rgba(110, 231, 249, 0.7); }
+.scene-label.painite {
+  font-size: 1.6rem; letter-spacing: 0.22em; background: #3a0614; color: #ffd0de;
+  border: 2px solid #ff5d8f; box-shadow: 0 0 22px rgba(255, 60, 120, 0.8), inset 0 0 12px rgba(255, 93, 143, 0.5);
+  animation: label-in 0.5s var(--reveal-delay, 0ms) both, painite-glow 1.6s calc(var(--reveal-delay, 0ms) + 0.5s) ease-in-out 3;
+}
+@keyframes painite-glow { 50% { box-shadow: 0 0 34px rgba(255, 60, 120, 1), inset 0 0 18px rgba(255, 93, 143, 0.8); } }
+
+/* The written result appears with the reveal, not before it. */
+.result:not([hidden]) { animation: fade-in 0.25s var(--reveal-delay, 0ms) both; }
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+.tunnel-strip { display: block; width: 100%; height: clamp(84px, 22vw, 150px); margin: 6px 0 0; border-radius: 12px 12px 0 0; background: #6b4420; }
+.tunnel-strip + .vein { margin-top: 0; border-radius: 0 0 12px 12px; }
+.vein {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 10px; margin: 6px 0 18px; border-radius: 12px;
+  background: linear-gradient(#4a3524, #2a1d13); box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+.vein figure { margin: 0; flex: 1 0 64px; text-align: center; }
+.vein canvas { width: 56px; height: 56px; display: block; margin: 0 auto; }
+.vein figcaption { font-size: 0.7rem; color: #d8c8b6; text-transform: uppercase; letter-spacing: 0.05em; }
+
+@media (prefers-reduced-motion: reduce) {
+  .timer.urgent .timer-bar, .scene-label.painite { animation: none; }
+  .scene-label, .scene-label.painite, .result:not([hidden]) { animation: fade-in 0.3s var(--reveal-delay, 0ms) both; transform: translateX(-50%); }
+  .result:not([hidden]) { transform: none; }
+}
+
+/* narrow screens: smaller labels, so they stay above the tunnel roof */
+@media (max-width: 520px) {
+  .scene-label { font-size: 0.95rem; }
+  .scene-label.diamond { font-size: 1.1rem; }
+  .scene-label.painite { font-size: 1.15rem; letter-spacing: 0.16em; }
+}

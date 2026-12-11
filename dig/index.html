@@ -22,16 +22,26 @@
         <li>Spelling must be close: one slip is forgiven on longer answers only.</li>
       </ul>
       <button id="btn-start" type="button" class="primary">Start digging</button>
+      <button type="button" class="sound-toggle secondary" aria-pressed="false">Sound: on</button>
     </section>
 
     <section id="screen-play" class="screen" hidden>
       <header class="hud">
         <div class="hud-item"><small>prompt</small><b id="hud-count">1/7</b></div>
-        <div class="hud-item"><small>depth</small><b><span id="hud-depth">0</span> m</b></div>
-        <div class="hud-item"><small>time</small><b id="hud-time">25</b></div>
+        <div class="hud-item"><small>dug</small><b><span id="hud-depth">0</span> m</b></div>
+        <div class="hud-item hud-time"><small>time</small><b id="hud-time">25</b></div>
+        <button type="button" class="sound-toggle icon-btn" aria-pressed="false" aria-label="Sound: on" title="Sound on/off">♪</button>
       </header>
-      <div class="timer" aria-hidden="true"><div id="timer-bar" class="timer-bar"></div></div>
+      <div id="timer" class="timer" aria-hidden="true"><div id="timer-bar" class="timer-bar"></div></div>
 
+      <!-- The tunnel (js/scene.js) is drawn behind the whole play screen. Decorative: every result
+           is also written out in text below. The band is the stretch of screen left free for it. -->
+      <div class="scene" aria-hidden="true"><canvas id="shaft"></canvas></div>
+      <div id="tunnel-band" class="tunnel-band" aria-hidden="true">
+        <div id="scene-label" class="scene-label" hidden><b id="scene-label-name"></b><span id="scene-label-points"></span></div>
+      </div>
+
+      <div class="play-panel">
       <h2 id="prompt-text" class="prompt-text"></h2>
       <p id="prompt-note" class="prompt-note"></p>
 
@@ -48,11 +58,14 @@
         <p id="result-detail" class="result-detail"></p>
         <button id="btn-next" type="button" class="primary">Next <kbd>Enter</kbd></button>
       </div>
+      </div>
     </section>
 
     <section id="screen-summary" class="screen" hidden>
       <h2>Run over</h2>
       <p class="final">You dug <b><span id="final-depth">0</span> m</b> deep <span class="muted">(<span id="final-points">0</span> points)</span></p>
+      <canvas id="tunnel-strip" class="tunnel-strip" aria-hidden="true"></canvas>
+      <div id="vein" class="vein" role="img" aria-label="Ore collected this run"></div>
       <ol id="summary-list" class="summary-list"></ol>
       <button id="btn-again" type="button" class="primary">Dig again <kbd>Enter</kbd></button>
     </section>
