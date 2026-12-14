@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
   <meta name="theme-color" content="#1b2440" />
-  <meta name="description" content="Stick the Landing: a physics ragdoll flip game in five levels. Backflips and front flips: hold to tuck and spin, release to open up, land on your feet in the zone and earn up to three stars." />
+  <meta name="description" content="Stick the Landing: a physics ragdoll flip game in ten levels. Backflips and front flips: hold to tuck and spin, release to open up, land on your feet in the zone and earn up to three stars." />
   <title>Stick the Landing</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%231b2440'/%3E%3Cpath d='M14 46a20 20 0 1 1 32 4' fill='none' stroke='%237dffb0' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M40 44l7 7 3-10z' fill='%237dffb0'/%3E%3Ccircle cx='32' cy='30' r='6' fill='%23ff6b4a'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="css/style.css" />
@@ -18,7 +18,10 @@
         <div class="hud-col">
           <div class="hud-left">
             <div class="hud-item"><small>score</small><b id="score">0</b></div>
-            <div class="hud-item"><small>lives</small><b id="lives" class="lives">♥♥♥♥♥</b></div>
+            <div class="hud-item hud-lives"><small>lives</small><b id="lives" class="lives">♥♥♥♥♥</b></div>
+            <div id="hud-mode" class="hud-item hud-mode" hidden><small>mode</small><b id="mode-name">Practice</b></div>
+            <!-- the Perfect streak (Phase 6): shown from the 2nd Perfect in a row -->
+            <div id="streak" class="hud-item hud-streak" hidden><small>streak</small><b id="streak-text">×2 +10%</b></div>
           </div>
           <!-- the shape chooser (Phase 4): tapping it never starts a flip; it only changes at a spawn -->
           <div id="shape-chip" class="shape-chip" role="group" aria-label="Shape (Q / E or 1, 2, 3)"></div>
@@ -27,6 +30,7 @@
           <!-- which trick this objective wants: lit at the spawn and through the crouch -->
           <span id="trick-cue" class="trick-cue"><svg class="spin-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 15A8 8 0 1 0 5 15" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M1.6 11.4 5 16.4l4.4-3.8" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg><b id="trick-name">Backflip</b></span></div>
         <div class="hud-right">
+          <button id="btn-slow" class="icon-btn slow-btn" type="button" title="Slow motion (S)" aria-label="Slow motion" aria-pressed="false" hidden>½×</button>
           <button id="btn-restart" class="icon-btn" type="button" title="Restart objective (R)" aria-label="Restart objective">↺</button>
           <button id="btn-pause" class="icon-btn" type="button" title="Pause (Esc / P)" aria-label="Pause">❚❚</button>
         </div>
@@ -36,6 +40,17 @@
       <div id="grade" class="grade" aria-live="polite"></div>
       <p id="hint" class="hint gone">Hold <kbd>Space</kbd>, click or touch to flip. Keep holding to tuck and spin faster; <br />let go to open up. Land on your feet in the <span class="zone-word">green zone</span>.</p>
       <pre id="debug" class="debug" hidden></pre>
+      <!-- Phase 6: the tutorial's prompt, and practice's result line -->
+      <div id="tutorial" class="coach" hidden>
+        <p id="tutorial-result" class="coach-result" hidden></p>
+        <p id="tutorial-text" class="coach-text">Press and hold</p>
+        <button id="btn-skip-tutorial" type="button" class="coach-skip">Skip tutorial</button>
+      </div>
+      <div id="practice-feedback" class="coach" hidden>
+        <p id="practice-outcome" class="coach-result"></p>
+        <p id="practice-line" class="coach-text"></p>
+        <p class="coach-keys"><kbd>R</kbd> or tap to retry · <kbd>S</kbd> slow motion · <kbd>Esc</kbd> menu</p>
+      </div>
 
     </div>
 
@@ -46,7 +61,12 @@
         <h1>Stick the Landing</h1>
         <p class="tagline">One button. Backflips and front flips. Land on your feet.</p>
         <button id="btn-play" type="button">Play</button>
+        <div class="start-row">
+          <button id="btn-howto" type="button" class="secondary">How to play</button>
+          <button id="btn-stats" type="button" class="secondary">Stats</button>
+        </div>
         <p id="start-progress" class="keys"></p>
+        <div class="outfit-picker" role="radiogroup" aria-label="Outfit"></div>
         <div class="sound-row">
           <button id="btn-sound-start" type="button" class="secondary sound-toggle" aria-pressed="true">Sound: on</button>
           <label class="volume">Volume <input id="volume-start" type="range" min="0" max="100" step="5" value="60" aria-label="Volume" /></label>
@@ -61,6 +81,8 @@
         <div id="world-tabs" class="world-tabs" role="tablist" aria-label="Worlds"></div>
         <p id="world-lock" class="world-lock" hidden></p>
         <ol id="level-list" class="level-list"></ol>
+        <button id="btn-practice-toggle" type="button" class="secondary practice-toggle" aria-pressed="false">Practice: off</button>
+        <div class="outfit-picker" role="radiogroup" aria-label="Outfit"></div>
         <button id="btn-select-back" type="button" class="secondary">Back</button>
         <p class="keys">Arrow keys to choose, <kbd>Q</kbd> / <kbd>E</kbd> world, <kbd>Enter</kbd> to play, <kbd>Esc</kbd> back</p>
       </div>
@@ -73,6 +95,8 @@
         <button id="btn-pause-restart" type="button" class="secondary">Restart objective</button>
         <button id="btn-pause-level" type="button" class="secondary">Restart level</button>
         <button id="btn-pause-select" type="button" class="secondary">Level select</button>
+        <button id="btn-pause-leave" type="button" class="secondary" hidden>Leave practice</button>
+        <button id="btn-pause-skip" type="button" class="secondary" hidden>Skip tutorial</button>
         <div class="sound-row">
           <button id="btn-sound-pause" type="button" class="secondary sound-toggle" aria-pressed="true">Sound: on</button>
           <label class="volume">Volume <input id="volume-pause" type="range" min="0" max="100" step="5" value="60" aria-label="Volume" /></label>
@@ -97,11 +121,56 @@
         <p id="complete-thresholds" class="keys thresholds"></p>
         <p id="complete-unlock" class="unlock" hidden></p>
         <ul id="complete-list" class="results"></ul>
-        <p class="big">Score <b id="complete-score">0</b></p>
+        <!-- Phase 6: the bonuses; the stars are judged on the base score -->
+        <dl id="complete-breakdown" class="breakdown">
+          <dt>Base score</dt><dd id="complete-base">0</dd>
+          <dt>Streak bonus</dt><dd id="complete-streak">0</dd>
+          <dt>Lives bonus</dt><dd id="complete-lives">0</dd>
+          <dt class="total">Total</dt><dd class="total"><b id="complete-score">0</b></dd>
+        </dl>
         <p>Best <b id="complete-best">0</b> <span id="complete-new" class="new" hidden>new best!</span></p>
         <button id="btn-next" type="button">Next level</button>
         <button id="btn-again" type="button" class="secondary">Retry</button>
         <button id="btn-complete-select" type="button" class="secondary">Levels</button>
+      </div>
+    </section>
+    <!-- Phase 6 screens -->
+    <section id="screen-practice" class="screen screen-menu" hidden>
+      <div class="card select-card">
+        <h2>Practice <span id="practice-level" class="total-stars"></span></h2>
+        <p class="keys">No lives, nothing saved. Pick an objective.</p>
+        <ol id="practice-list" class="level-list objective-list"></ol>
+        <button id="btn-practice-back" type="button" class="secondary">Back</button>
+      </div>
+    </section>
+
+    <section id="screen-tutorial" class="screen" hidden>
+      <div class="card tutorial-card">
+        <h2>You stuck the landing!</h2>
+        <ul class="howto">
+          <li><b>Grades.</b> The straighter you land, the more points: <span class="g-perfect">Perfect</span> ×2, <span class="g-good">Good</span> ×1.5, <span class="g-sloppy">Sloppy</span> ×1. Too far over or under is a wipeout and costs a life.</li>
+          <li><b>Streaks.</b> Perfects in a row add a bonus, up to +50 %. Every life left at the end is worth 250 points.</li>
+          <li><b>Stars.</b> Each level gives up to three stars for its score. Stars open new levels, World 2, new shapes and new outfits.</li>
+          <li><b>Shapes.</b> Tuck spins fastest. Pike (5 ★) and layout (10 ★) are harder and score more. Pick one at the spawn with <kbd>Q</kbd> / <kbd>E</kbd>, <kbd>1</kbd>–<kbd>3</kbd> or the shape buttons.</li>
+          <li><b>Practice.</b> Turn on Practice on the level select to try any objective with no lives, in slow motion if you like.</li>
+        </ul>
+        <button id="btn-tutorial-done" type="button">Let's go</button>
+      </div>
+    </section>
+
+    <section id="screen-stats" class="screen screen-menu" hidden>
+      <div class="card stats-card">
+        <h2>Stats</h2>
+        <table id="stats-table" class="stats-table"></table>
+        <div id="stats-confirm" class="stats-confirm" hidden>
+          <p>Reset all stats? Your levels, stars and settings are kept.</p>
+          <div class="start-row">
+            <button id="btn-stats-yes" type="button" class="danger">Yes, reset stats</button>
+            <button id="btn-stats-no" type="button" class="secondary">Cancel</button>
+          </div>
+        </div>
+        <button id="btn-stats-reset" type="button" class="secondary">Reset stats…</button>
+        <button id="btn-stats-back" type="button" class="secondary">Back</button>
       </div>
     </section>
   </main>

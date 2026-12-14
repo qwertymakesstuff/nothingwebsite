@@ -1,6 +1,6 @@
 # Stick the Landing: manual test checklist
 
-Automated tests (`node --test tests/music/stick-the-landing.test.mjs`) and headless Chromium cover
+Automated tests (`node --test tests/music/stick-the-landing*.test.mjs`) and headless Chromium cover
 the rules, physics, saving and the sound logic. They cannot hear anything, and they do not run on
 real phones or in other browsers. Go through this list on each of:
 
@@ -63,8 +63,8 @@ clear the site's storage first, so you start from a fresh save.
 
 ## 5. Portrait and landscape
 
-- [ ] Rotate during play and in every menu: nothing is cut off; the menus fill the screen; the game
-      frame stays 16:9 with bands.
+- [ ] Rotate during play and in every menu: nothing is cut off; the menus fill the screen. In
+      landscape the game frame stays 16:9 with bands; in portrait it fills the screen (section 15).
 - [ ] Landscape on a small phone: the level select, the result screen (with stars and the
       objective list) and the pause menu with the sound row all fit or scroll, and every button
       can be reached.
@@ -117,6 +117,65 @@ clear the site's storage first, so you start from a fresh save.
       backflip · Pike only"; your own shape comes back on the next free objective and after a
       reload.
 - [ ] The Summit at 0.8 gravity: everything above together. Note the hardest objective.
+
+## 10. Bonuses (Phase 6)
+
+- [ ] Land two Perfects in a row: the HUD shows "Streak ×2 · next +20%" and the popup adds
+      "Streak ×2 +10% → +…". A Good, a miss or a wipeout clears it.
+- [ ] Finish a level: the result shows Base score, Streak bonus, Lives bonus (lives × 250) and
+      Total; the stars match the base score against the thresholds shown; the best shows the total.
+- [ ] An old save (from before this update): its bests stay until beaten; its stars stay.
+
+## 11. Practice (Phase 6)
+
+- [ ] Level select → **Practice: on** → a level → an objective. No hearts, no score; "Practice"
+      shows in the HUD. Practice never changes the level select's stars or bests.
+- [ ] After a landing or a wipeout the result line appears; **R**, a tap or Space retries at once
+      (that tap does not start a flip). Note whether the line ("Released at hold … · Perfect is … ·
+      Lands …") helps you hit the window.
+- [ ] **S** or the ½× button: slow motion; the whoosh and the timing still feel matched; the frame
+      rate stays smooth. A hold that is Perfect in slow motion is Perfect at full speed too (in
+      ticks, the line shows the same hold).
+- [ ] On The Quarry the line says the timing depends on the platform (outcome only).
+- [ ] `Esc` → **Leave practice** returns to the level select.
+
+## 12. Tutorial (Phase 6)
+
+- [ ] A fresh save: **Play** starts the tutorial. The prompts change as you press, hold, pass
+      about 200° and let go. Too early / too late / missed are explained. One landing finishes it;
+      the last card appears; **Let's go** opens the level select. No life is lost and nothing is
+      saved but that the tutorial was done.
+- [ ] **Play** again goes straight to the level select. **How to play** replays the tutorial;
+      **Skip tutorial** (on screen, and `Esc` → Skip tutorial) leaves it.
+- [ ] By touch: the Skip button does not start a flip; a hold anywhere else does.
+
+## 13. Outfits (Phase 6)
+
+- [ ] Start screen and level select: eight swatches; two open on a fresh save, the others show
+      🔒 and their stars. Tap, click, and arrow keys inside the row choose an open one; the player
+      behind the menu changes colour at once. Locked ones do nothing.
+- [ ] Crossing 5, 10, … 30 stars shows "New outfit unlocked" once. Gold (30 ★) looks gold.
+- [ ] Reload: the outfit is kept.
+
+## 14. Stats (Phase 6)
+
+- [ ] **Stats** on the start screen: flips, landings by grade, misses, wipeouts, pit falls, best
+      rotation, longest streak, levels and time, for Campaign and Practice.
+- [ ] Play a little, reload: the numbers are kept. **Reset stats…** asks first; Cancel keeps them;
+      Yes zeroes them, and the level select's stars and the sound settings are unchanged.
+
+## 15. Portrait phone pass (Phase 6)
+
+On a phone held upright (iPhone Safari and Android Chrome), with every outfit at least once:
+- [ ] The HUD is a band across the top (score / lives, shape chip, ½× in practice, ↺ ❚❚, then the
+      objective) and never covers the player at the spawn, the zone or the flag.
+- [ ] The Yard 3 (a drop), Rooftops 5, Night City 1 and 6, The Quarry 1–3 (moving zones: the
+      whole path is visible), Moon Base 4 (the triple: the flight stays on screen) and The Summit
+      1–2: spawn and zone are both visible at the spawn.
+- [ ] Tap anywhere below the HUD flips; tapping the chip or a button never does. The safe areas
+      (notch, home bar) do not hide anything.
+- [ ] Rotate to landscape mid-level: the original framing comes back; rotate again: portrait.
+- [ ] The tutorial prompt and the practice line sit under the HUD and stay readable.
 
 Write down the device, OS and browser version for each run, and anything that differs from this
 list.

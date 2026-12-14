@@ -12,6 +12,7 @@ export const BEST_KEY = STORAGE_PREFIX + 'best';
 export const SAVE_KEY = STORAGE_PREFIX + 'progress';
 // Sound settings { sound, volume }: kept apart from progress, so neither can touch the other.
 export const SETTINGS_KEY = STORAGE_PREFIX + 'settings';
+export const STATS_KEY = STORAGE_PREFIX + 'stats';   // Phase 6: play statistics (stats.js)
 
 // Simulation clock. The game ticks at 60 Hz; each tick runs SUBSTEPS physics steps.
 export const TICK_HZ = 60;

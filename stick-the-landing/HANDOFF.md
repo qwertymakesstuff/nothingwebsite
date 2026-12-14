@@ -1,14 +1,158 @@
-# Stick the Landing: handoff (after Phase 5: World 2)
+# Stick the Landing: handoff (after Phase 6: tutorial, practice, bonuses, outfits, stats, portrait)
 
-Phase 1 built the ragdoll and one level; Phase 2 the five-level campaign, stars and the v2 save;
-Phase 3 fairer timing, the front flip and sound (committed, live on `main` at 3c02734). Phase 4
-added the pike and layout shapes and five lives (committed as 6921846 on
-`claude/stick-the-landing-phase4`, pushed to `claude/nice-pasteur-ft6e3g`; not on `main`).
-Phase 5 adds World 2 (levels 6-10) with trampolines, moving platforms, low gravity and
-objectives that allow only some shapes. Phase 5 is uncommitted on branch
-`claude/stick-the-landing-phase5` (made from 6921846).
+Phases 1-3 (the ragdoll, the five-level campaign, stars, the v2 save, fair timing, the front
+flip, sound) are committed and live on `main` (3c02734). Phase 4 (pike and layout, five lives) is
+committed as 6921846 on `claude/stick-the-landing-phase4`. Phase 5 (World 2) is committed as
+bd2862e on `claude/stick-the-landing-phase5` and pushed. **Phase 6**, the last planned phase, is
+uncommitted on `claude/stick-the-landing-phase6` (made from bd2862e). Physics, flips, shapes,
+levels, star thresholds and timing are unchanged.
 
-## Phase 5 summary
+## Phase 6 summary
+
+### Bonuses (`js/scoring.js`, `js/game.js`)
+- Streak: `streakPercent(n) = min(50, 10 × (n − 1))` for the n-th Perfect in a row in one level
+  attempt; `streakBonus(base, n) = round(base × pct / 100)` on that landing. Reset by any landing
+  that is not Perfect (Good, Sloppy, outside, short), any fail, and `R` after leaving the ground
+  (giving up mid-flip; `R` at the spawn keeps it).
+- Lives: `livesBonus(lives) = 250 × lives` at level complete.
+- `Game`: `baseScore` (landing points), `bonus.streak`, `bonus.lives`, `score` (the total),
+  `streak`, `bestStreak`. A `complete` event keeps `points` = the base points and adds `bonus`,
+  `pct`, `streak`, `total`. `levelComplete` carries `score` (total), `base`, `streakBonus`,
+  `livesBonus`. Results list entries gain `bonus` and `streak`.
+- **Stars from the base score only** (`recordResult(storage, progress, level, total, base)`),
+  so the thresholds, their derivation and the tests that pin them are untouched; streaks and lives
+  are a reward for the best, not a way to buy stars. The **best is the total**. Bests saved before
+  Phase 6 were base-only and stay as they are (accepted; documented in README).
+- One existing test changed: "completing all three objectives…" now checks `baseScore` = the sum
+  of landing points and `score` = base + streak + lives bonus.
+
+### Practice (`js/practice.js`, `js/game.js` mode `practice`, `js/main.js`)
+- Level select toggle "Practice: off/on"; with it on, a level opens an objective list (any
+  objective of an open level). `Game({ mode: 'practice', objective })`: no lives, no score, no
+  results, never `levelComplete`. After an outcome it emits `attemptOver { outcome, grade,
+  reason, rotation, hold, pressAt }` and waits; after `RETRY_DELAY` (0.35 s) a press respawns (that
+  press does not flip); `R` respawns at any time. Pause → "Leave practice" → level select.
+- Slow motion (`S`, ½× button): `FixedClock.advance(dt, 0.5)`; the same 60 Hz `game.step` runs, so
+  ticks are identical (test: a whole Moon attempt through the clock at 1× and 0.5× with uneven
+  frames gives the same events and bodies). The 5-step catch-up cap is the same as before.
+- Feedback: `game.hold` counts ticks with the button down from the press that crouched (the
+  solver's `hold`; a test checks they agree), `pressAt` the ticks after the spawn (the solver's
+  `wait`). The line "Released at hold N · Perfect is A–B · Lands C–D" (+ "let go later/earlier")
+  comes from `js/windows.js`; moving-zone objectives show the outcome only.
+
+### Window data (`tools/solve.mjs --windows` → `js/windows.js`)
+- Found while play-testing: **the windows depend on when you press.** The standing body sways for
+  about 6 s after a spawn (it settles near tick 350), so a press at 0.8 s instead of 0.5 s moves a
+  window by 1–3 ticks (The Yard 2: Perfect from hold 67 pressing at 0.5 s, from 68 at 0.33 s,
+  and 68–69 not Perfect (Sloppy or Good) pressing at 1 s or 2 s). Showing
+  only the 0.5 s windows told a player "68 is Perfect" when it graded Good. Fix (data only, no
+  simulation change): each entry is solved for presses at 15, 30, 45, 60, 75, 90, 120, 150 and 180
+  ticks, and stores `perfect` / `lands` (holds that work at **every** sampled press) and
+  `canPerfect` / `canLand` (at **some**). The line shows the "every" ranges, or the "some" ranges
+  marked "sometimes" when none work every time; a hold in a "some" range adds "Perfect only for
+  some press timings".
+- 0.5 s (wait 30) is the reference press that scans every hold; the others scan its landing range
+  ± 8 ticks. `WINDOWS_SOURCE` is an FNV-1a hash of config, tuning, levels, world2, worlds, physics,
+  player, ragdoll, scoring, game and planck; the features test fails if it is stale and re-solves
+  three entries exactly. Generation takes about 17 minutes (1,013 s) (single thread).
+- Shapes with no landing hold at any sampled press (the line reads "No hold lands"; pinned as
+  `NO_LANDING` in the features test): layout at The Site 4, The Harbour 5, Night City 4 and 5,
+  Bounce Park 1, 3 and 4, Moon Base 3 and 4, The Summit 1; pike and layout at Night City 7 (the
+  flat-ground double, the known Phase 4 gap). All are the known "no window" cells of the tables;
+  every objective still has at least one shape that lands.
+
+### Tutorial (`js/tutorial.js`, `js/game.js` mode `tutorial`)
+- First press of Play when `settings.tutorialDone` is false; "How to play" replays; Skip on screen
+  and in the pause menu. `Game({ mode: 'tutorial' })` plays The Yard objective 1: no lives
+  (fails respawn after the usual limp), `tutorialDone` event after one landing in the zone.
+- `Tutorial` is fed events and `{ state, held, rotation }`: press → hold → release (held past
+  `LET_GO_AT` = 200°, about 11 ticks before The Yard's sure-Perfect holds, enough to react) →
+  land; `explainResult` for every outcome. Writes only `tutorialDone`.
+
+### Outfits (`js/outfits.js`, `render.js` `setOutfit`)
+- Classic (the old colours), Teal (0 ★), Lime 5, Berry 10, Storm 15, Violet 20, Sunset 25,
+  Gold 30 (`finish: 'gold'`, a gold palette and a gold swatch). Each is seven colours (hoodie,
+  pants, shoes, hair, each with a far-side shade); the skin is shared. `PART_COLORS` is built from
+  the outfit; nothing else in the renderer changes.
+- Settings: `outfit` (sanitized to a known id) and `seenOutfits` (the once-only "New outfit
+  unlocked" notice, like `seenUnlocks`). `activeOutfit(id, stars)` falls back to Classic when the
+  saved one is locked. Pickers on the start screen and level select (radio buttons; click, tap,
+  arrow keys within the row).
+
+### Stats (`js/stats.js`)
+- Key `stick-the-landing.stats` = `{ version: 1, campaign, practice }`, each `{ flips, landings:
+  { perfect, good, sloppy }, missed, wipeouts, pits, bestRotation, bestStreak, levels, time }`.
+  `countEvent` (takeoff, complete, short / outside, fail by reason, levelComplete in the campaign),
+  `addTime` (real seconds while the game runs, not menus or pause). Practice and the tutorial count
+  under `practice`. Saved every 10 s of play, on every screen change, on hide and on pagehide.
+- Sanitized (non-negative finite numbers, wrong version → zeros). Reset from the Stats screen only
+  after "Yes, reset stats"; it writes zeros to this key only.
+
+### Portrait camera (`js/framing.js`, `render.js`, `css/style.css`)
+- Rule: when the canvas is taller than wide, the world is drawn below the HUD band (its height is
+  measured each frame) in a view `w = max(7, box width + 1.2, box height × aspect)` metres wide,
+  where the box covers the spawn (±0.5 m, 1.9 m tall) and the zone over its platform's whole path.
+  The camera is still sideways on the box (clamped inside the level's walls); vertically the ground
+  sits 1.2 m above the bottom, it rises when the head nears the top and follows a pit fall.
+- All 46 objectives fit at four phone shapes (test). Widened beyond 7 m: Night City 1 and 6
+  (7.3), Moon Base 4 (7.1), The Quarry 1 (8.7) and 3 (9.8), The Summit 1 (8.5) and 2 (8.7). No
+  objective needed a fallback.
+- HUD in portrait: one wrapped band (mode / score, lives, chip, ½×, ↺, ❚❚; then the objective),
+  outside the play area; the trick readout, grade popup, tutorial prompt and practice line sit
+  just under it. Landscape: `this.portrait` is false and the camera and scale are the old code
+  path (`scale = w / 11.8`, centre at h / 2; a test pins it).
+
+### Tests and checks (Phase 6)
+- `node --test tests/music/*.test.mjs`: **834 / 834 pass** (813 before Phase 6 + 21 in the new
+  `stick-the-landing-features.test.mjs`), about 55-65 s. Two existing tests were updated (the
+  summed score now includes the bonuses; the default settings gained three fields); every pinned
+  window, star threshold and physics test is unchanged and passes.
+- Browser play-test (headless Chromium, local server, scripted input; screenshots were kept out
+  of the repo): tutorial on a fresh save (prompts, explained early fail with 5 lives kept, finish
+  card, `tutorialDone`, replay from How to play, skip from pause and by touch); a 3-Perfect streak
+  at The Yard (popups "Streak ×2 +10 %" and "×3 +20 %", breakdown 6,182 + 619 + 1,250 = 8,051,
+  3 stars from the base, best 8,051); practice (feedback line, let go later / earlier, R and tap
+  retry, slow-motion Perfect at 59-61 fps, the moving-zone line, Leave practice, progress
+  untouched); outfits with seeded saves (locks, click, arrow keys, persistence, gold at 30 stars,
+  unknown id → Classic); stats (counts, persistence, cancel, reset leaves progress and settings);
+  iPhone 13 portrait on The Yard 3 and The Rooftops 5 (drops), The Quarry 1 (ferry) and the Moon
+  triple at hold 171, plus a campaign HUD and tap-anywhere. No console errors in any run.
+- Fixed during the play-test: a quick tap (down and up between two frames) did not retry in
+  practice, so `main.js` now retries on the press itself (`retryOnPress`, ignoring UI targets);
+  the tutorial prompt showed behind the finish card; a grade popup from the last run carried into
+  the next level (`hud.clearPopup()` in `useLevel`).
+- The features test's "Good only" holds come from the solver at wait 30, not from `windows.js`.
+  `main.js`, `hud.js` and `render.js` are not in `WINDOWS_SOURCE` (they do not touch the
+  simulation), so the UI fixes did not invalidate the data.
+
+### Feel, honestly
+- The streak is the best addition: chaining Perfects at The Yard gives a clear "one more" pull,
+  and judging stars on the base keeps the star rules honest.
+- Practice is genuinely useful for learning a hold: the line says exactly how far off you were,
+  and slow motion makes the release readable. Its weak spot is that "hold 65" is an abstract
+  number; players learn by feel, and the ranges shift a tick or two with press time, which the
+  line now admits ("sometimes").
+- The tutorial gets a new player through the first flip and explains each failure in one line.
+  It teaches one objective only: pike, layout, trampolines and platforms are left to the final
+  card and to the levels. Whether its "Let go" prompt timing suits a real thumb was not tested
+  on a device.
+- Portrait is playable and nothing overlaps, but the player is small at 7+ m wide; the wide
+  World 2 objectives (Quarry 3 at 9.8 m) feel distant on a phone.
+
+### Known issues (Phase 6)
+- The windows move with the press time (above): the practice line is right for presses 0.25–3 s
+  after the spawn; outside that a "Perfect" hold can grade Good. The physics is signed off, so the
+  sway stays.
+- Bests from before Phase 6 are base-only, so a returning player's first replay usually sets a
+  "new best" without playing better.
+- Practice slow motion halves the real time only: the sounds (whoosh, landing) play at normal
+  speed and pitch, which can feel slightly detached at 0.5×.
+- A locked outfit's saved id stays in the settings (it plays as Classic) and comes back by itself
+  once its stars are earned.
+- Portrait was checked in headless Chromium with iPhone 13 emulation only: Safari's dynamic
+  toolbar, the notch and the home bar need a real device.
+
+## Phase 5 record
 
 ### World model
 - `js/worlds.js`: `WORLDS = [{ id: 1, levels: LEVELS, stars: 0 }, { id: 2, levels: WORLD2, stars: 10 }]`
@@ -760,41 +904,55 @@ vendored, was removed (402,646 → 402,610 bytes). License: `vendor/planck-LICEN
 
 ## Release status
 
-Phases 1-3 are committed (3c02734) and live on `main`. Phase 4 is committed (6921846) on
-`claude/stick-the-landing-phase4` and pushed to `claude/nice-pasteur-ft6e3g`, not merged.
-**Phase 5 is uncommitted** on `claude/stick-the-landing-phase5`: nothing committed, pushed or
-merged; no zips, release or deploy.
+Phases 1-3: `main` (3c02734). Phase 4: 6921846 on `claude/stick-the-landing-phase4`. Phase 5:
+bd2862e on `claude/stick-the-landing-phase5` (pushed). **Phase 6 is uncommitted** on
+`claude/stick-the-landing-phase6`: nothing committed, pushed or merged; no zips, release or deploy.
 
-**Phase 5 changed:**
+**Changed since `main` (Phases 4-6; compare with `origin/main`, as the local `main` ref here is an older commit):**
 - `stick-the-landing/`:
-  - new: `js/world2.js`, `js/worlds.js`
+  - new in Phase 5: `js/world2.js`, `js/worlds.js`
+  - new in Phase 6: `js/practice.js`, `js/tutorial.js`, `js/outfits.js`, `js/stats.js`,
+    `js/framing.js`, `js/windows.js` (generated)
   - `index.html`, `css/style.css`, `README.md`, `HANDOFF.md`, `TESTING.md`
-  - `js/`: `audio.js`, `game.js`, `hud.js`, `levels.js`, `main.js`, `physics.js`, `player.js`,
-    `render.js`, `save.js`, `themes.js`, `tuning.js`
+  - `js/`: `audio.js`, `config.js`, `game.js`, `hud.js`, `input.js`, `levels.js`, `main.js`,
+    `physics.js`, `player.js`, `render.js`, `save.js`, `scoring.js`, `settings.js`, `themes.js`,
+    `tuning.js`
   - `tools/solve.mjs`
-- `tests/music/stick-the-landing-world2.test.mjs` (new), `tests/music/stick-the-landing.test.mjs`
-  (the audio stats assertion)
-- `play/public/games.json`, `pages.html`: the description line (two worlds, trampolines, moving
-  platforms, low gravity)
-- `offline-files.json`: regenerated (+ `js/world2.js`, `js/worlds.js`)
+- `tests/music/stick-the-landing.test.mjs` (Phases 4-6), `tests/music/stick-the-landing-world2.test.mjs`
+  (new in Phase 5), `tests/music/stick-the-landing-features.test.mjs` (new in Phase 6)
+- `play/public/games.json`, `pages.html`: the description line
+- `offline-files.json`: regenerated
 
-**Proposed commit message:**
+**Phase 6 changed** (for its own commit): the six new `js/` files above,
+`tests/music/stick-the-landing-features.test.mjs`; `index.html`, `css/style.css`, `README.md`,
+`HANDOFF.md`, `TESTING.md`; `js/config.js`, `game.js`, `hud.js`, `main.js`, `render.js`,
+`save.js`, `scoring.js`, `settings.js`; `tools/solve.mjs`; `tests/music/stick-the-landing.test.mjs`
+(the summed-score test and the default settings); `play/public/games.json`, `pages.html`;
+`offline-files.json` (+ the six new files).
+
+**Proposed Phase 6 commit message:**
 
 ```
-Stick the Landing: World 2 (trampolines, moving platforms, low gravity)
+Stick the Landing: tutorial, practice, bonuses, outfits, stats, portrait
 
-Five new levels behind 10 stars, in a second world on the level select
-(tabs, Q/E, per-world and total stars, the lock reason shown).
-
-- Trampolines: a bed take-off at 8 m/s (6.6-9 allowed), drawn with a
-  dip and spring, and a boing; never a landing zone
-- Moving platforms: kinematic, moved only by velocity on a fixed path,
-  reset on every respawn; zones can ride them; a path line and a hum
-- Per-level gravity (0.4-1): Moon Base at half gravity, with triples
-  ("Triple!" / "Quadruple!" in the popup)
-- Objectives can allow only some shapes; the chip and cue show it and
-  the player's own shape comes back after
-- Solver sweeps the press tick on platform objectives; every World 2
-  objective meets the window targets; stars derived as in World 1
-- Progress save unchanged (v2); World 1 data and windows unchanged
+- Streak bonus (+10% per Perfect in a row, up to +50%) and 250 per
+  life left; the result shows base, streak, lives and total. Stars are
+  judged on the base score; the best stores the total
+- Practice: any objective, no lives, nothing saved, instant retry, 0.5x
+  slow motion (real time only; identical ticks), and a hold readout
+  from solver data (tools/solve.mjs --windows -> js/windows.js,
+  sampled over press times)
+- Tutorial on the first Play (skippable, replayable from How to play):
+  prompts follow the player and explain each miss
+- Eight outfits unlocking from 0 to 30 stars (colours only; gold last)
+- Stats screen on its own key, with a confirmed reset
+- Portrait phones: a taller view framing every objective's spawn and
+  zone below the HUD; landscape unchanged
+- Physics, levels, stars and the v2 progress save unchanged
 ```
+
+**Before merging, test on real devices** (TESTING.md sections 10-15): portrait on an iPhone
+(Safari toolbar, notch, home bar) and an Android phone, including the moving-zone and Moon
+objectives; touch retry and Skip in practice and the tutorial; slow-motion smoothness and sound;
+outfit swatches and stats on a small screen; whether the practice line helps real players hit
+the window; and a returning player's old save (bests, stars, settings carried over).

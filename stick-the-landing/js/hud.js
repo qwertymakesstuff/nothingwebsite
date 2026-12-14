@@ -1,16 +1,18 @@
 // The DOM layer over the canvas: score, lives, objective, the live trick score, landing grades,
 // the debug readout, and the start, level select, pause, level failed and level complete screens.
 
-import { GRADE_LABEL, multiplier, trickScore } from './scoring.js';
+import { GRADE_LABEL, multiplier, trickScore, streakPercent } from './scoring.js';
 import { SHAPES, SHAPE_ORDER } from './tuning.js';
 import { trickName } from './player.js';
 import { flipsWord } from './levels.js';
+import { OUTFITS } from './outfits.js';
 
 const $ = id => document.getElementById(id);
 const fmt = n => Math.round(n).toLocaleString('en-US');
 const FAIL_TEXT = {
   crash: 'Wipeout', over: 'Over-rotated', under: 'Under-rotated', fell: 'Lost balance', lost: 'Lost in the air', pit: 'Fell in',
 };
+const duration = t => { t = Math.floor(t); const h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = t % 60; return h ? `${h} h ${m} min` : m ? `${m} min ${sec} s` : `${sec} s`; };
 const starsHtml = n => [1, 2, 3].map(i => `<span class="${i <= n ? 'on' : ''}">★</span>`).join('');
 
 export class Hud {
@@ -24,7 +26,19 @@ export class Hud {
       start: $('screen-start'), select: $('screen-select'), levelList: $('level-list'), startProgress: $('start-progress'),
       worldTabs: $('world-tabs'), worldLock: $('world-lock'), totalStars: $('total-stars'),
       completeStars: $('complete-stars'), completeUnlock: $('complete-unlock'), shapeChip: $('shape-chip'), completeThresholds: $('complete-thresholds'), next: $('btn-next'),
+      // Phase 6
+      practice: $('screen-practice'), tutorial: $('screen-tutorial'), stats: $('screen-stats'),
+      practiceList: $('practice-list'), practiceLevel: $('practice-level'),
+      completeBase: $('complete-base'), completeStreak: $('complete-streak'), completeLives: $('complete-lives'),
+      streak: $('streak'), streakText: $('streak-text'), hudMode: $('hud-mode'), modeName: $('mode-name'),
+      livesBox: document.querySelector('.hud-lives'), slow: $('btn-slow'),
+      coach: $('tutorial'), coachText: $('tutorial-text'), coachResult: $('tutorial-result'),
+      feedback: $('practice-feedback'), feedbackOutcome: $('practice-outcome'), feedbackLine: $('practice-line'),
+      statsTable: $('stats-table'), statsConfirm: $('stats-confirm'), statsReset: $('btn-stats-reset'),
+      pauseLevel: $('btn-pause-level'), pauseSelect: $('btn-pause-select'), pauseLeave: $('btn-pause-leave'), pauseSkip: $('btn-pause-skip'),
+      practiceToggle: $('btn-practice-toggle'),
     };
+    this.outfitPickers = [...document.querySelectorAll('.outfit-picker')];
     this.last = {};
     this.gradeTimer = 0;
     this.unlocked = ['tuck'];   // set by main.js from the stars saved
@@ -71,13 +85,15 @@ export class Hud {
       const shapeX = e.shapeMult && e.shapeMult !== 1 ? ` ×${e.shapeMult}` : '';
       // a tag for the big ones: "Triple!" from 1060°, "Quadruple!" from 1420°
       const tag = e.rotation >= 1420 ? ' <i class="tag">Quadruple!</i>' : e.rotation >= 1060 ? ' <i class="tag">Triple!</i>' : '';
-      this.popup(`<b>${GRADE_LABEL[e.grade]}${tag}</b><span>${e.name} ×${e.mult}${shapeX}</span><span>${fmt(e.trick)} → +${fmt(e.points)}</span>`, e.grade);
+      // the streak bonus (Phase 6): "Streak ×3 +20% → +790"
+      const streak = e.pct > 0 ? `<span class="streak-line">Streak ×${e.streak} +${e.pct}% → +${fmt(e.bonus)}</span>` : '';
+      this.popup(`<b>${GRADE_LABEL[e.grade]}${tag}</b><span>${e.name} ×${e.mult}${shapeX}</span><span>${fmt(e.trick)} → +${fmt(e.points)}</span>${streak}`, e.grade);
     } else if (e.type === 'short') {
       this.popup(`<b>Not enough spin</b><span>This one needs ${flipsWord(e.need) || `${e.need}°`}: ${Math.round(e.rotation)}°</span>`, 'outside');
     } else if (e.type === 'outside') {
       this.popup('<b>Missed the zone</b><span>Land inside the green zone</span>', 'outside');
     } else if (e.type === 'fail') {
-      this.popup(`<b>${FAIL_TEXT[e.reason] || 'Wipeout'}</b><span>−1 life</span>`, 'fail');
+      this.popup(`<b>${FAIL_TEXT[e.reason] || 'Wipeout'}</b>${this.usesLives === false ? '' : '<span>−1 life</span>'}`, 'fail');
     } else if (e.type === 'takeoff') {
       this.el.hint.classList.add('gone');
     }
@@ -87,6 +103,16 @@ export class Hud {
     const p = game.player;
     this.set('score', this.el.score, fmt(game.score));
     this.set('lives', this.el.lives, '♥'.repeat(Math.max(0, game.lives)) + '♡'.repeat(Math.max(0, game.maxLives - game.lives)));
+    // Phase 6: practice and the tutorial have no lives (and practice no score); the streak badge
+    this.usesLives = game.usesLives;
+    this.set('mode', this.el.hudMode, game.mode === 'campaign', 'hidden');
+    this.set('modeName', this.el.modeName, game.practice ? 'Practice' : 'Tutorial');
+    this.set('livesBox', this.el.livesBox, !game.usesLives, 'hidden');
+    this.set('scoreBox', this.el.score.parentElement, game.practice, 'hidden');
+    this.set('slowBtn', this.el.slow, !game.practice, 'hidden');
+    const st = game.streak >= 2 && game.phase === 'play';
+    this.set('streakOn', this.el.streak, !st, 'hidden');
+    if (st) this.set('streakText', this.el.streakText, `×${game.streak} · next +${streakPercent(game.streak + 1)}%`);
     this.set('levelName', this.el.levelName, game.level.name);
     const o = game.objective;
     this.set('objective', this.el.objective, `${game.index + 1}/${game.objectiveCount} · ${o.name}${o.minRotation >= 700 ? ` (${flipsWord(o.minRotation).slice(2)}!)` : ''}`);
@@ -110,6 +136,9 @@ export class Hud {
     }
   }
 
+  // a new level, practice run or tutorial never inherits the last run's grade popup
+  clearPopup() { this.gradeTimer = 0; this.el.grade.className = 'grade'; }
+
   // The controls hint shows at the start of level 1 and goes away at the first take-off.
   resetHint(show) { this.el.hint.classList.toggle('gone', !show); }
 
@@ -132,24 +161,39 @@ export class Hud {
   // name: null | 'start' | 'select' | 'pause' | 'failed' | 'complete'. info carries what the
   // screen shows (the level-complete result, the progress for the level list).
   showScreen(name, game, info = {}) {
-    for (const k of ['start', 'select', 'pause', 'failed', 'complete']) this.el[k].hidden = k !== name;
+    for (const k of ['start', 'select', 'pause', 'failed', 'complete', 'practice', 'tutorial', 'stats']) this.el[k].hidden = k !== name;
+    if (name === 'pause') {
+      // practice: leave practice; the tutorial: skip it; the campaign: restart level, level select
+      const mode = game.mode;
+      this.el.pauseLevel.hidden = mode !== 'campaign';
+      this.el.pauseSelect.hidden = mode !== 'campaign';
+      this.el.pauseLeave.hidden = mode !== 'practice';
+      this.el.pauseSkip.hidden = mode !== 'tutorial';
+    }
+    if (name === 'practice') this.renderPractice(info);
+    if (name === 'stats') this.renderStats(info.stats);
     if (name === 'failed') this.el.failedScore.textContent = fmt(game.score);
     if (name === 'complete') {
       const r = info.result;
       this.el.completeScore.textContent = fmt(game.score);
+      this.el.completeBase.textContent = fmt(game.baseScore);
+      this.el.completeStreak.textContent = '+' + fmt(game.bonus.streak);
+      this.el.completeLives.textContent = `+${fmt(game.bonus.lives)} (${game.lives} × 250)`;
       this.el.completeBest.textContent = fmt(r.best);
       this.el.completeNew.hidden = !r.newBest;
       this.el.completeStars.innerHTML = starsHtml(r.earned);
       this.el.completeStars.setAttribute('aria-label', `${r.earned} of 3 stars`);
       const [two, three] = game.level.stars;
-      this.el.completeThresholds.textContent = `★★ ${fmt(two)} · ★★★ ${fmt(three)}`;
+      this.el.completeThresholds.textContent = `Stars from the base score: ★★ ${fmt(two)} · ★★★ ${fmt(three)}`;
       this.el.completeList.innerHTML = game.results.map(x =>
-        `<li><span>${game.level.objectives[x.objective].name}</span><span>${x.name ? `${x.name} · ` : ''}${Math.round(x.rotation)}° · ${GRADE_LABEL[x.grade]}</span><b>+${fmt(x.points)}</b></li>`).join('');
+        `<li><span>${game.level.objectives[x.objective].name}</span><span>${x.name ? `${x.name} · ` : ''}${Math.round(x.rotation)}° · ${GRADE_LABEL[x.grade]}</span><b>+${fmt(x.points)}${x.bonus ? ` <small>+${fmt(x.bonus)}</small>` : ''}</b></li>`).join('');
       this.el.next.hidden = !info.hasNext;
-      const u = info.unlocks || [];
-      this.el.completeUnlock.hidden = !u.length;
-      this.el.completeUnlock.textContent = u.length
-        ? `New trick unlocked: ${u.map(id => SHAPES[id].name).join(' and ')}! Pick it at any spawn with Q / E, 1–3 or the shape buttons.` : '';
+      const u = info.unlocks || [], o = info.outfits || [];
+      const lines = [];
+      if (u.length) lines.push(`New trick unlocked: ${u.map(id => SHAPES[id].name).join(' and ')}! Pick it at any spawn with Q / E, 1–3 or the shape buttons.`);
+      if (o.length) lines.push(`New outfit unlocked: ${o.map(id => OUTFITS.find(x => x.id === id).name).join(' and ')}! Choose it on the start screen or the level select.`);
+      this.el.completeUnlock.hidden = !lines.length;
+      this.el.completeUnlock.textContent = lines.join(' ');
     }
     if (name === 'start') this.el.startProgress.textContent = info.totalStars ? `★ ${info.totalStars} / ${info.maxStars}` : '';
     if (name === 'select') this.renderLevelList(info);
@@ -174,5 +218,73 @@ export class Hud {
       <span class="num">${i + 1}</span><span class="name">${l.name}</span>
       <span class="meta">${l.unlocked ? (l.best ? `Best ${fmt(l.best)}` : 'Not finished yet') : '🔒 ' + lockText(l.lock, i)}</span>
       <span class="stars">${starsHtml(l.stars)}</span></button></li>`; }).join('');
+  }
+
+  // ── Phase 6 ──────────────────────────────────────────────────────────────────
+  // Outfit pickers (start screen and level select): one swatch per outfit; locked ones show their
+  // star requirement and cannot be chosen. info: { current, stars }
+  renderOutfits(info) {
+    for (const el of this.outfitPickers) {
+      el.innerHTML = '<span class="outfit-label">Outfit</span>' + OUTFITS.map(o => {
+        const open = info.stars >= o.unlock, on = o.id === info.current;
+        return `<button type="button" role="radio" data-outfit="${o.id}" aria-checked="${on}" aria-disabled="${!open}" tabindex="${on ? 0 : -1}"
+          class="swatch${open ? '' : ' locked'}${o.finish ? ' ' + o.finish : ''}" title="${o.name}${open ? '' : `: unlocks at ${o.unlock} stars`}"
+          aria-label="${o.name}${open ? '' : `, locked, needs ${o.unlock} stars`}"
+          style="--a:${o.hoodie};--b:${o.pants};--c:${o.shoe}"><span class="sw"></span>${open ? '' : `<small>🔒${o.unlock}★</small>`}</button>`;
+      }).join('') + `<span class="outfit-name">${OUTFITS.find(o => o.id === info.current)?.name || ''}</span>`;
+    }
+  }
+
+  // The practice objective list. info: { level, index, objectives: [{ name, cue }] }
+  renderPractice(info) {
+    this.el.practiceLevel.textContent = `${info.index + 1}. ${info.level.name}`;
+    this.el.practiceList.innerHTML = info.objectives.map((o, i) => `<li><button type="button" data-objective="${i}">
+      <span class="num">${i + 1}</span><span class="name">${o.name}</span><span class="meta">${o.cue}</span></button></li>`).join('');
+    this.el.practiceList.querySelector('button')?.focus({ preventScroll: true });
+  }
+
+  // The tutorial prompt: { text, result } or null to hide
+  coach(prompt) {
+    this.el.coach.hidden = !prompt;
+    if (!prompt) return;
+    this.set('coachText', this.el.coachText, prompt.text);
+    this.set('coachResultOn', this.el.coachResult, !prompt.result, 'hidden');
+    this.set('coachResult', this.el.coachResult, prompt.result || '');
+    this.set('coachStep', this.el.coach, `coach step-${prompt.step}${prompt.result ? ' has-result' : ''}`, 'className');
+  }
+
+  // Practice's result line: { outcome, line, cls } or null to hide
+  feedback(f) {
+    this.el.feedback.hidden = !f;
+    if (!f) return;
+    this.el.feedbackOutcome.textContent = f.outcome;
+    this.el.feedbackOutcome.className = 'coach-result ' + (f.cls || '');
+    this.el.feedbackLine.textContent = f.line || '';
+    this.el.feedbackLine.hidden = !f.line;
+  }
+
+  setSlow(on) {
+    this.el.slow.setAttribute('aria-pressed', String(on));
+    this.el.slow.classList.toggle('on', on);
+  }
+
+  renderStats(stats) {
+    const rows = [
+      ['Flips attempted', s => fmt(s.flips)],
+      ['Perfect landings', s => fmt(s.landings.perfect)],
+      ['Good landings', s => fmt(s.landings.good)],
+      ['Sloppy landings', s => fmt(s.landings.sloppy)],
+      ['Missed the zone', s => fmt(s.missed)],
+      ['Wipeouts', s => fmt(s.wipeouts)],
+      ['Pit falls', s => fmt(s.pits)],
+      ['Best rotation', s => `${fmt(s.bestRotation)}°`],
+      ['Longest Perfect streak', s => fmt(s.bestStreak)],
+      ['Levels completed', (s, k) => (k === 'practice' ? '—' : fmt(s.levels))],
+      ['Time played', s => duration(s.time)],
+    ];
+    this.el.statsTable.innerHTML = `<thead><tr><th></th><th>Campaign</th><th>Practice</th></tr></thead><tbody>${
+      rows.map(([label, f]) => `<tr><th>${label}</th><td>${f(stats.campaign, 'campaign')}</td><td>${f(stats.practice, 'practice')}</td></tr>`).join('')}</tbody>`;
+    this.el.statsConfirm.hidden = true;
+    this.el.statsReset.hidden = false;
   }
 }

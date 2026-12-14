@@ -7,18 +7,20 @@ import { VIEW_W, VIEW_H, CAMERA_OFFSET_Y } from './config.js';
 import { CAMERA_SMOOTH_X, CAMERA_SMOOTH_Y } from './tuning.js';
 import { THEMES, COMMON } from './themes.js';
 import { surfaceY } from './levels.js';
+import { OUTFITS } from './outfits.js';
+import { portraitFrame, portraitCameraY } from './framing.js';
 
-const COLORS = {
-  hoodie: '#ff6b4a', hoodieDark: '#c9452c', pants: '#2b3a67', pantsDark: '#1d2849',
-  skin: '#f2c6a0', skinDark: '#d9a47c', hair: '#3a2618', shoe: '#f4f4f4', sole: '#30333a',
-};
+// The skin is the same in every outfit; the rest comes from the outfit (outfits.js, Phase 6).
+const SKIN = { skin: '#f2c6a0', skinDark: '#d9a47c', sole: '#30333a' };
+let COLORS = { ...SKIN, ...OUTFITS[0] };
 
-// part name -> [fill, fill for the far side]
-const PART_COLORS = {
-  Head: [COLORS.skin], UpperTorso: [COLORS.hoodie], MiddleTorso: [COLORS.hoodie], LowerTorso: [COLORS.pants],
-  Arm: [COLORS.hoodie, COLORS.hoodieDark], Forearm: [COLORS.hoodie, COLORS.hoodieDark], Hand: [COLORS.skin, COLORS.skinDark],
-  Thigh: [COLORS.pants, COLORS.pantsDark], Calf: [COLORS.pants, COLORS.pantsDark], Foot: [COLORS.shoe, '#cfcfcf'],
-};
+// part name -> [fill, fill for the far side], for the outfit worn
+const partColors = C => ({
+  Head: [C.skin], UpperTorso: [C.hoodie], MiddleTorso: [C.hoodie], LowerTorso: [C.pants],
+  Arm: [C.hoodie, C.hoodieDark], Forearm: [C.hoodie, C.hoodieDark], Hand: [C.skin, C.skinDark],
+  Thigh: [C.pants, C.pantsDark], Calf: [C.pants, C.pantsDark], Foot: [C.shoe, C.shoeDark],
+});
+let PART_COLORS = partColors(COLORS);
 const FAR = ['ArmL', 'ForearmL', 'HandL', 'ThighL', 'CalfL', 'FootL'];
 const MID = ['LowerTorso', 'MiddleTorso', 'UpperTorso', 'Head'];
 const NEAR = ['ThighR', 'CalfR', 'FootR', 'ArmR', 'ForearmR', 'HandR'];
@@ -45,6 +47,22 @@ export class Renderer {
     this.debug = false;
     this.layers = null;
     this.themeKey = null;
+    this.outfit = OUTFITS[0].id;
+    // Portrait (Phase 6): the HUD band's height in CSS pixels (set by main.js); the world is drawn
+    // below it, in a frame from framing.js.
+    this.insetTop = 0;
+    this.portrait = false;
+    this.frame = null;
+    this.frameKey = null;
+    this.cy = 0;           // canvas y of the camera's centre
+  }
+
+  // Colours only: the outfit's palette for the player.
+  setOutfit(outfit) {
+    if (!outfit || outfit.id === this.outfit) return;
+    this.outfit = outfit.id;
+    COLORS = { ...SKIN, ...outfit };
+    PART_COLORS = partColors(COLORS);
   }
 
   // The parallax silhouettes for a theme, generated once from its fixed seed.
@@ -76,7 +94,28 @@ export class Renderer {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
-    this.scale = w / VIEW_W;
+    // Landscape (and desktop): the 16:9 frame, 11.8 m wide, exactly as before. Portrait: the
+    // frame from framing.js in the area below the HUD band.
+    this.portrait = h > w;
+    this.dpr = dpr;
+    if (!this.portrait) { this.scale = w / VIEW_W; this.cy = h / 2; this.frame = null; return; }
+    const inset = Math.min(h * 0.4, Math.max(0, this.insetTop * dpr));
+    this.usable = { top: inset, h: h - inset };
+    this.cy = inset + (h - inset) / 2;
+  }
+
+  // The portrait frame for the objective being played (cached per objective and screen shape).
+  portraitFrameFor(game) {
+    const { width: w } = this.canvas, aspect = w / this.usable.h;
+    const key = `${game.level.id}|${game.index}|${aspect.toFixed(3)}`;
+    if (this.frameKey !== key) {
+      this.frameKey = key;
+      const changed = !this.frame;
+      this.frame = portraitFrame(game.level, game.objective, aspect);
+      if (changed) this.cam.snap = true;
+    }
+    this.scale = w / this.frame.w;
+    return this.frame;
   }
 
   snapCamera() { this.cam.snap = true; }
@@ -84,6 +123,16 @@ export class Renderer {
   updateCamera(game, alpha, dt) {
     const lt = game.player.body.parts.LowerTorso;
     const p = interp(lt, alpha);
+    if (this.portrait) {
+      // still sideways on the objective's frame; up for a high flight, down into a pit
+      const f = this.portraitFrameFor(game);
+      const ty = portraitCameraY(f, p.y, game.level.killY);
+      if (this.cam.snap) { this.cam.x = f.cx; this.cam.y = ty; this.cam.snap = false; return; }
+      const kx = 1 - Math.exp(-dt / CAMERA_SMOOTH_X), ky = 1 - Math.exp(-dt / CAMERA_SMOOTH_Y);
+      this.cam.x += (f.cx - this.cam.x) * kx;
+      this.cam.y += (ty - this.cam.y) * ky;
+      return;
+    }
     const tx = p.x;
     let ty = p.y - 0.99 + CAMERA_OFFSET_Y;
     // Frame the landing zone too: lower the view until the zone's surface is in it, as long as
@@ -102,7 +151,7 @@ export class Renderer {
 
   // world -> canvas pixels
   sx(x) { return (x - this.cam.x) * this.scale + this.canvas.width / 2; }
-  sy(y) { return this.canvas.height / 2 - (y - this.cam.y) * this.scale; }
+  sy(y) { return this.cy - (y - this.cam.y) * this.scale; }
 
   draw(game, alpha, dt) {
     this.resize();
@@ -120,7 +169,7 @@ export class Renderer {
 
     ctx.save();
     // world transform: meters, y up
-    ctx.setTransform(s, 0, 0, -s, W / 2 - this.cam.x * s, H / 2 + this.cam.y * s);
+    ctx.setTransform(s, 0, 0, -s, W / 2 - this.cam.x * s, this.cy + this.cam.y * s);
     this.drawPits(game);
     this.drawZoneBack(game);
     this.drawLevel(game);
@@ -136,7 +185,7 @@ export class Renderer {
     const { ctx } = this;
     const P = this.theme.parallax;
     const ox = this.cam.x * P.factor, oy = this.cam.y * P.factor;
-    const horizon = H / 2 + (oy + P.horizon) * s; // the layer's base line moves less than the world
+    const horizon = this.cy + (oy + P.horizon) * s; // the layer's base line moves less than the world
     const px = x => (x - ox) * s + W / 2 - 10 * s;
     const disc = P.sun || P.moon;
     if (this.starsky) {

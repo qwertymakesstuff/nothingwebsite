@@ -282,7 +282,10 @@ test('completing all three objectives completes the level with the summed score'
     else assert.ok(evs.some(e => e.type === 'levelComplete'));
   }
   assert.equal(g.phase, 'complete');
-  assert.equal(g.score, sum);
+  // Phase 6: the score adds the streak and lives bonuses; the base score is the landing points
+  assert.equal(g.baseScore, sum);
+  assert.equal(g.score, sum + g.bonus.streak + g.bonus.lives);
+  assert.equal(g.bonus.lives, LIVES * 250);
   assert.equal(g.results.length, 3);
   assert.equal(g.lives, LIVES);
 });
@@ -764,7 +767,7 @@ test('stars saved under the old thresholds are kept: stored stars never go down'
 // ── Phase 3: sound settings and audio ───────────────────────────────────────
 test('sound settings are sanitized and live under their own key, apart from progress', () => {
   assert.ok(SETTINGS_KEY.startsWith(SLUG + '.') && SETTINGS_KEY !== SAVE_KEY && SETTINGS_KEY !== BEST_KEY);
-  assert.deepEqual(defaultSettings(), { sound: true, volume: 0.6, shape: 'tuck', seenUnlocks: [] });
+  assert.deepEqual(defaultSettings(), { sound: true, volume: 0.6, shape: 'tuck', seenUnlocks: [], tutorialDone: false, outfit: 'classic', seenOutfits: [] });   // Phase 6 adds the last three
   const D = defaultSettings();
   for (const bad of [null, 42, 'x', [], { sound: 'yes', volume: 'loud' }, { volume: NaN }, { volume: Infinity }]) assert.deepEqual(sanitizeSettings(bad), defaultSettings(), JSON.stringify(bad));
   assert.deepEqual(sanitizeSettings({ sound: false, volume: 3, extra: 1 }), { ...D, sound: false, volume: 1 });

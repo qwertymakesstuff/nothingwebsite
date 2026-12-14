@@ -7,14 +7,22 @@
 import { Game } from './game.js';
 import { Renderer } from './render.js';
 import { Hud } from './hud.js';
-import { Input } from './input.js';
+import { Input, isUiTarget } from './input.js';
 import { CAMPAIGN as LEVELS, WORLDS, worldOf } from './worlds.js';   // every level, World 1 first
 import { THEMES } from './themes.js';
 import { defaultStorage, loadProgress, recordResult, isUnlocked, lockReason, levelBest, levelStars, totalStars, shapeUnlocked, unlockedShapes, newUnlocks } from './save.js';
 import { SHAPE_ORDER, DEFAULT_SHAPE, PLATFORM_MAX_SPEED } from './tuning.js';
 import { loadSettings, saveSettings } from './settings.js';
 import { createAudio } from './audio.js';
-import { TICK, GAME_NAME } from './config.js';
+import { GAME_NAME } from './config.js';
+// Phase 6
+import { FixedClock, SLOW_MOTION, practiceFeedback, holdVerdict } from './practice.js';
+import { Tutorial } from './tutorial.js';
+import { outfitById, activeOutfit, outfitUnlocked, newOutfitUnlocks } from './outfits.js';
+import { loadStats, saveStats, countEvent, addTime, resetStats } from './stats.js';
+import { WINDOWS } from './windows.js';
+import { GRADE_LABEL } from './scoring.js';
+import { flipsWord } from './levels.js';
 
 const storage = defaultStorage();
 const canvas = document.getElementById('view');
@@ -32,20 +40,40 @@ let levelIdx = 0;
 let game = null;
 let screen = null;     // 'start' | 'select' | 'play' | 'pause' | 'failed' | 'complete'
 let debug = false;
-let acc = 0;
+const clock = new FixedClock();   // real time -> 60 Hz ticks (practice's slow motion scales the real time only)
+let slow = false;                 // practice: slow motion on
+let practiceOn = false;           // the level select's Practice toggle: a level opens its objectives
+let tutorial = null;              // the Tutorial while one runs
+let tutorialFrom = 'select';      // where the tutorial goes when skipped: 'select' (first Play) or 'start' (How to play)
+let stats = loadStats(storage);   // Phase 6: its own key (stats.js)
+let statsDirty = false, statsAt = 0;
 let last = performance.now();
 let fps = 60, fpsAcc = 0, fpsFrames = 0;
 
-function useLevel(i) {
+// mode / objective: practice and the tutorial (Phase 6); the campaign plays from objective 1
+function useLevel(i, { mode = 'campaign', objective = 0 } = {}) {
   levelIdx = i;
-  game = new Game({ level: LEVELS[i], shape: playShape() });
+  game = new Game({ level: LEVELS[i], shape: playShape(), mode, objective });
   frameEl.style.background = (THEMES[LEVELS[i].theme] || THEMES.yard).sky[0];
   renderer.snapCamera();
-  acc = 0;
+  clock.reset();
+  hud.feedback(null);
+  hud.coach(null);
+  hud.clearPopup();
 }
 
+// stats are written every few seconds of play and whenever a screen changes
+function flushStats() {
+  if (!statsDirty) return;
+  saveStats(storage, stats);
+  statsDirty = false;
+}
+const statSection = () => (game.mode === 'campaign' ? 'campaign' : 'practice');
+
 function show(name, info) {
+  flushStats();
   screen = name;
+  if (name !== 'play' && name !== 'pause') { hud.coach(null); hud.feedback(null); }
   input.setEnabled(name === 'play');
   audio.setPaused(name !== 'play');          // the world is silent behind every menu
   hud.showScreen(name === 'play' ? null : name, game, info);
@@ -83,18 +111,108 @@ function showWorld(id, focusTab = false) {
   const target = focusTab || focus === undefined ? hud.el.worldTabs.querySelector(`[data-world="${id}"]`) : list.querySelector(`[data-level="${focus}"]`);
   target?.focus({ preventScroll: true });
 }
-function openStart() { show('start', { totalStars: totalStars(progress), maxStars: LEVELS.length * 3 }); }
+function openStart() {
+  if (game.mode !== 'campaign') useLevel(levelIdx);
+  tutorial = null;
+  renderOutfits();
+  show('start', { totalStars: totalStars(progress), maxStars: LEVELS.length * 3 });
+}
 function openSelect(focus = firstOpenUnfinished()) {
   if (!isUnlocked(progress, focus)) focus = 0;
-  if (levelIdx !== focus || !game) useLevel(focus);
+  tutorial = null;
+  if (levelIdx !== focus || !game || game.mode !== 'campaign') useLevel(focus);
+  renderOutfits();
   shownWorld = worldOf(LEVELS[focus]).id;
   show('select', levelInfo(focus));
 }
 function playLevel(i) {
   if (!isUnlocked(progress, i)) return;
+  tutorial = null;
   useLevel(i);
   hud.resetHint(i === 0);
   show('play');
+}
+
+// ── Practice (Phase 6) ────────────────────────────────────────────────────────
+// Any objective of an open level, no lives, nothing saved to the progress. After each attempt the
+// game waits: R or a press retries. On an objective whose zone stands still the result line gives
+// the hold against the solver's windows (js/windows.js); on a moving zone, the outcome only.
+const objectiveCue = (level, o) => {
+  const bits = [o.trick === 'front' ? 'Front flip' : 'Backflip'];
+  if (o.minRotation) bits.push(flipsWord(o.minRotation).slice(2));
+  if (o.shapes) bits.push(o.shapes.map(id => id[0].toUpperCase() + id.slice(1)).join(' or ') + ' only');
+  if (o.finish.on) bits.push('moving zone');
+  return bits.join(' · ');
+};
+function openPractice(i) {
+  if (!isUnlocked(progress, i)) return;
+  if (i !== levelIdx || game.mode !== 'campaign') useLevel(i);
+  const level = LEVELS[i];
+  show('practice', { level, index: i, objectives: level.objectives.map(o => ({ name: o.name, cue: objectiveCue(level, o) })) });
+}
+function startPractice(i, objective) {
+  if (!isUnlocked(progress, i)) return;
+  tutorial = null;
+  useLevel(i, { mode: 'practice', objective });
+  hud.resetHint(false);
+  show('play');
+}
+function setPracticeToggle(on) {
+  practiceOn = on;
+  hud.el.practiceToggle.textContent = on ? 'Practice: on (pick a level)' : 'Practice: off';
+  hud.el.practiceToggle.setAttribute('aria-pressed', String(on));
+  list.classList.toggle('practice-mode', on);
+}
+function setSlow(on) {
+  slow = on;
+  hud.setSlow(on);
+}
+const FAIL_WORDS = { crash: 'Wipeout', over: 'Over-rotated', under: 'Under-rotated', fell: 'Lost balance', lost: 'Lost in the air', pit: 'Fell in' };
+function showPracticeFeedback(e) {
+  const entry = WINDOWS[game.level.id]?.[game.index]?.[game.shape] ?? null;
+  const outcome = e.outcome === 'complete' ? `${GRADE_LABEL[e.grade]} ${Math.round(e.rotation)}°`
+    : e.outcome === 'outside' ? 'Missed the zone' : e.outcome === 'short' ? `Not enough spin (${Math.round(e.rotation)}°)` : FAIL_WORDS[e.reason] || 'Wipeout';
+  let line = null;
+  if (entry && e.hold > 0) {
+    line = practiceFeedback(entry, e.hold);
+    const v = holdVerdict(entry, e.hold);
+    if (v === 'early') line += ' · let go later';
+    else if (v === 'late') line += ' · let go earlier';
+    else if (v === 'maybe') line += ' · Perfect only for some press timings';
+  } else if (!entry) line = 'Moving zone: the timing depends on the platform, so only the outcome is shown';
+  hud.feedback({ outcome, line, cls: e.outcome === 'complete' ? e.grade : 'fail' });
+}
+
+// ── Tutorial (Phase 6) ────────────────────────────────────────────────────────
+// The first press of Play runs it once (skippable); "How to play" replays it. The Yard's first
+// objective with no lives to lose; it ends after one landing in the zone. Nothing is saved but
+// the settings' tutorialDone.
+function startTutorial(from) {
+  tutorialFrom = from;
+  tutorial = new Tutorial();
+  useLevel(0, { mode: 'tutorial', objective: 0 });
+  hud.resetHint(false);
+  show('play');
+}
+function markTutorialDone() {
+  if (!settings.tutorialDone) { settings.tutorialDone = true; saveSettings(storage, settings); }
+}
+function skipTutorial() {
+  markTutorialDone();
+  tutorial = null;
+  if (tutorialFrom === 'start') openStart(); else openSelect();
+}
+
+// ── Outfits (Phase 6) ─────────────────────────────────────────────────────────
+function wearOutfit() { renderer.setOutfit(outfitById(activeOutfit(settings.outfit, totalStars(progress)))); }
+function renderOutfits() { hud.renderOutfits({ current: activeOutfit(settings.outfit, totalStars(progress)), stars: totalStars(progress) }); }
+function chooseOutfit(id) {
+  if (!outfitUnlocked(id, totalStars(progress))) return false;
+  settings.outfit = id;
+  saveSettings(storage, settings);
+  wearOutfit();
+  renderOutfits();
+  return true;
 }
 
 function setPaused(on) {
@@ -110,6 +228,9 @@ function restartObjective() {
 
 function back() {
   if (screen === 'select') openStart();
+  else if (screen === 'practice') openSelect(levelIdx);
+  else if (screen === 'stats') openStart();
+  else if (screen === 'tutorial') openSelect();
   else if (screen === 'play') setPaused(true);
   else if (screen === 'pause') setPaused(false);
   else if (screen === 'failed' || screen === 'complete') openSelect(levelIdx);
@@ -196,7 +317,20 @@ function playEvent(e) {
 }
 
 for (const [id, fn] of Object.entries({
-  'btn-play': () => openSelect(),
+  'btn-play': () => (settings.tutorialDone ? openSelect() : startTutorial('select')),
+  'btn-howto': () => startTutorial('start'),
+  'btn-stats': () => show('stats', { stats }),
+  'btn-stats-back': openStart,
+  'btn-stats-reset': () => { hud.el.statsConfirm.hidden = false; hud.el.statsReset.hidden = true; document.getElementById('btn-stats-no').focus(); },
+  'btn-stats-no': () => { hud.el.statsConfirm.hidden = true; hud.el.statsReset.hidden = false; hud.el.statsReset.focus(); },
+  'btn-stats-yes': () => { stats = resetStats(storage); statsDirty = false; hud.renderStats(stats); hud.el.statsReset.focus(); },
+  'btn-practice-toggle': () => setPracticeToggle(!practiceOn),
+  'btn-practice-back': () => openSelect(levelIdx),
+  'btn-pause-leave': () => openSelect(levelIdx),
+  'btn-pause-skip': skipTutorial,
+  'btn-skip-tutorial': skipTutorial,
+  'btn-tutorial-done': () => openSelect(),
+  'btn-slow': () => { if (game.practice) setSlow(!slow); },
   'btn-select-back': openStart,
   'btn-pause': () => setPaused(true),
   'btn-restart': restartObjective,
@@ -215,7 +349,42 @@ for (const [id, fn] of Object.entries({
 // arrow keys move between the open levels.
 const list = document.getElementById('level-list');
 const levelOf = el => { const b = el instanceof Element && el.closest('button[data-level]'); return b && !b.disabled ? Number(b.dataset.level) : null; };
-list.addEventListener('click', e => { const i = levelOf(e.target); if (i !== null) playLevel(i); });
+list.addEventListener('click', e => { const i = levelOf(e.target); if (i !== null) (practiceOn ? openPractice(i) : playLevel(i)); });
+document.getElementById('practice-list').addEventListener('click', e => {
+  const b = e.target instanceof Element && e.target.closest('button[data-objective]');
+  if (b) startPractice(levelIdx, Number(b.dataset.objective));
+});
+// outfit pickers: click / tap a swatch; arrow keys move between the open ones (and choose them)
+for (const picker of document.querySelectorAll('.outfit-picker')) {
+  picker.addEventListener('click', e => {
+    const b = e.target instanceof Element && e.target.closest('button[data-outfit]');
+    if (b && chooseOutfit(b.dataset.outfit)) picker.querySelector(`[data-outfit="${b.dataset.outfit}"]`)?.focus();
+  });
+  picker.addEventListener('keydown', e => {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) return;
+    e.preventDefault(); e.stopPropagation();
+    const open = [...picker.querySelectorAll('button[data-outfit]:not([aria-disabled="true"])')];
+    const at = open.indexOf(document.activeElement), step = e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 1;
+    const next = open[at < 0 ? 0 : (at + step + open.length) % open.length];
+    if (next && chooseOutfit(next.dataset.outfit)) picker.querySelector(`[data-outfit="${next.dataset.outfit}"]`)?.focus();
+  });
+}
+// Practice retry on the press itself: a quick tap can go down and up between two ticks, which the
+// game's own "press after the result" would miss. Buttons and menus are left alone.
+function retryOnPress(e) {
+  if (screen !== 'play' || !game.practice || !game.retryReady) return;
+  if (e.type === 'keydown' && (e.code !== 'Space' || e.repeat)) return;
+  if (e.type === 'pointerdown' && isUiTarget(e.target)) return;
+  game.restartObjective();
+}
+window.addEventListener('pointerdown', retryOnPress, true);
+window.addEventListener('keydown', retryOnPress, true);
+// S: slow motion in practice
+document.addEventListener('keydown', e => {
+  if (e.code !== 'KeyS' || e.repeat || e.ctrlKey || e.metaKey || e.altKey || screen !== 'play' || !game.practice) return;
+  setSlow(!slow);
+  audio.play('move');
+});
 const preview = e => { const i = levelOf(e.target); if (i !== null && i !== levelIdx && screen === 'select') useLevel(i); };
 list.addEventListener('focusin', preview);
 list.addEventListener('pointerover', e => { if (e.pointerType === 'mouse') preview(e); });
@@ -242,8 +411,9 @@ document.addEventListener('keydown', e => {
   open[at < 0 ? 0 : (at + step + open.length) % open.length].focus();
 });
 
+window.addEventListener('pagehide', flushStats);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) setPaused(true);
+  if (document.hidden) { setPaused(true); flushStats(); }
   audio.setHidden(document.hidden);
 });
 
@@ -266,39 +436,58 @@ function frame(now) {
 
   const running = screen === 'play' && game.phase === 'play';
   if (running) {
-    acc += dt;
-    let steps = 0;
-    while (acc >= TICK && steps < 5) {
-      game.step({ held: input.held });
-      acc -= TICK;
-      steps++;
-    }
-    if (steps === 5) acc = 0; // too far behind (a slow frame): drop the backlog instead of spiralling
+    // Slow motion (practice) feeds the clock half the real time: the ticks themselves are the same.
+    // A frame too far behind drops its backlog instead of spiralling (FixedClock).
+    const steps = clock.advance(dt, game.practice && slow ? SLOW_MOTION : 1);
+    for (let i = 0; i < steps; i++) game.step({ held: input.held });
+    addTime(stats, statSection(), dt);
+    statsDirty = true;
+    if (now - statsAt > 10000) { statsAt = now; flushStats(); }
     for (const e of game.drainEvents()) {
       hud.event(e);
       playEvent(e);
-      if (e.type === 'levelComplete') {
+      countEvent(stats, statSection(), e);
+      if (tutorial) tutorial.event(e);
+      if (e.type === 'attemptOver' && game.practice) showPracticeFeedback(e);
+      else if (e.type === 'levelComplete' && game.mode === 'campaign') {
+        // stars from the base score, the best from the total (save.js); never from practice or the tutorial
         const before = totalStars(progress);
-        const result = recordResult(storage, progress, game.level, e.score);
+        const result = recordResult(storage, progress, game.level, e.score, e.base);
+        const after = totalStars(progress);
         // a "New trick unlocked" notice, once per shape: the seen list is in the settings
-        const unlocks = newUnlocks(before, totalStars(progress), settings.seenUnlocks);
+        const unlocks = newUnlocks(before, after, settings.seenUnlocks);
         if (unlocks.length) { settings.seenUnlocks = [...settings.seenUnlocks, ...unlocks]; saveSettings(storage, settings); }
+        // the same once-only notice for outfits
+        const outfits = newOutfitUnlocks(before, after, settings.seenOutfits);
+        if (outfits.length) { settings.seenOutfits = [...settings.seenOutfits, ...outfits]; saveSettings(storage, settings); }
         hud.unlocked = unlockedShapes(progress);
-        show('complete', { result, unlocks, hasNext: levelIdx + 1 < LEVELS.length && isUnlocked(progress, levelIdx + 1) });
+        show('complete', { result, unlocks, outfits, hasNext: levelIdx + 1 < LEVELS.length && isUnlocked(progress, levelIdx + 1) });
         audio.play('stars', result.earned);
       } else if (e.type === 'levelFailed') { show('failed'); audio.play('failed'); }
+      else if (e.type === 'tutorialDone') { markTutorialDone(); show('tutorial'); audio.play('stars', 3); }
+    }
+    if (game.practice && !game.outcome) hud.feedback(null);   // a retry clears the result line
+    if (tutorial && screen === 'play') {
+      const p = game.player;
+      tutorial.update({ state: p.state, held: input.held, rotation: p.rotation });
+      hud.coach(tutorial.prompt);
     }
   }
   // the whoosh follows the torso's spin while flying (and stops everywhere else)
   const st = game.player.state;
   audio.spin(running && (st === 'jump' || st === 'air') ? Math.abs(game.player.torso.getAngularVelocity()) : 0);
   audio.hum(running ? platformHum(game) : 0);
-  renderer.draw(game, running ? acc / TICK : 1, dt);
+  // portrait: the world is drawn below the HUD band (framing.js)
+  const inset = hudEl.offsetTop + hudEl.offsetHeight;
+  if (inset !== renderer.insetTop) { renderer.insetTop = inset; frameEl.style.setProperty('--hud-h', inset + 'px'); }
+  renderer.draw(game, running ? clock.alpha : 1, dt);
   hud.update(game, dt);
   hud.debug(game, debug, fps);
   requestAnimationFrame(frame);
 }
 
+const hudEl = document.getElementById('hud');
+wearOutfit();
 useLevel(0);
 openStart();
 requestAnimationFrame(t => { last = t; frame(t); });
@@ -306,4 +495,5 @@ requestAnimationFrame(t => { last = t; frame(t); });
 // for poking at the game from the console and the browser play-tests
 window.stickTheLanding = {
   get game() { return game; }, get screen() { return screen; }, renderer, hud, input, progress, settings, audio, playLevel, openSelect, chooseShape,
+  get stats() { return stats; }, get tutorial() { return tutorial; }, get slow() { return slow; }, startPractice, startTutorial, chooseOutfit, openPractice, setPracticeToggle,
 };

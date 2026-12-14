@@ -69,9 +69,12 @@ export function loadProgress(storage) {
 }
 
 // Records a completed level. Returns what changed; the stored best and stars never go down.
-export function recordResult(storage, progress, level, score) {
+// score: the total (base + streak and lives bonuses, Phase 6), stored as the best.
+// base: the landing points without bonuses; the stars are judged on it (default: the score, as
+// before Phase 6). Bests saved before Phase 6 were base-only; they stay as they are.
+export function recordResult(storage, progress, level, score, base = score) {
   const e = progress.levels[level.id] || { best: 0, stars: 0 };
-  const s = cleanScore(score), stars = starsFor(level, s);
+  const s = cleanScore(score), stars = starsFor(level, cleanScore(base));
   const result = { best: Math.max(e.best, s), stars: Math.max(e.stars, stars), earned: stars, newBest: s > e.best, newStars: stars > e.stars };
   progress.levels[level.id] = { best: result.best, stars: result.stars };
   write(storage, progress);
