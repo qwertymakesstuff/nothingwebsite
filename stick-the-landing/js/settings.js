@@ -8,7 +8,7 @@
 //   seenOutfits   outfits whose "New outfit unlocked" notice has been shown
 // Anything missing, out of range or unreadable falls back to the defaults.
 
-import { SETTINGS_KEY } from './config.js';
+import { SETTINGS_KEY, STORAGE_PREFIX } from './config.js';
 import { SHAPES, SHAPE_ORDER, DEFAULT_SHAPE } from './tuning.js';
 import { OUTFIT_IDS, DEFAULT_OUTFIT } from './outfits.js';
 
@@ -33,4 +33,46 @@ export function loadSettings(storage) {
 
 export function saveSettings(storage, settings) {
   try { storage.setItem(SETTINGS_KEY, JSON.stringify(sanitizeSettings(settings))); return true; } catch { return false; }
+}
+
+// ── Display settings (Phase 7) ────────────────────────────────────────────────
+// Kept in settings.js but under their own key, so the settings object above (and the tests that
+// pin it) is unchanged:
+//   stick-the-landing.display = { quality: 'high', autoReplay: true, autoLowDone: false }
+//   quality      'high' | 'low': Low drops weather, the motion trail, the detail layers and the
+//                shading (render.js / scenery.js)
+//   autoReplay   automatic instant replays in the campaign (replay.js)
+//   autoLowDone  the one-time switch to Low on a slow device has happened (it never happens twice)
+export const DISPLAY_KEY = STORAGE_PREFIX + 'display';
+export const QUALITY_IDS = ['high', 'low'];
+export const defaultDisplay = () => ({ quality: 'high', autoReplay: true, autoLowDone: false });
+
+export function sanitizeDisplay(raw) {
+  const d = defaultDisplay();
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return d;
+  if (typeof raw.quality === 'string' && QUALITY_IDS.includes(raw.quality)) d.quality = raw.quality;
+  if (typeof raw.autoReplay === 'boolean') d.autoReplay = raw.autoReplay;
+  if (typeof raw.autoLowDone === 'boolean') d.autoLowDone = raw.autoLowDone;
+  return d;
+}
+
+export function loadDisplay(storage) {
+  try { return sanitizeDisplay(JSON.parse(storage.getItem(DISPLAY_KEY) || 'null')); } catch { return defaultDisplay(); }
+}
+
+export function saveDisplay(storage, display) {
+  try { storage.setItem(DISPLAY_KEY, JSON.stringify(sanitizeDisplay(display))); return true; } catch { return false; }
+}
+
+// The automatic switch to Low: true once frames have stayed slower than SLOW_FRAME for SLOW_FOR
+// seconds on High. Pure: feed it every frame's dt; `ema` smooths single hitches away, and the
+// first SLOW_GRACE seconds (a level start, while the caches are drawn) are not counted.
+export const SLOW_FRAME = 0.020, SLOW_FOR = 3, SLOW_GRACE = 1;
+export function slowWatch(state, dt) {
+  const st = state || { ema: 1 / 60, slow: 0, grace: SLOW_GRACE };
+  if (st.grace > 0) { st.grace -= dt; st.trip = false; return st; }
+  st.ema += (dt - st.ema) * 0.15;
+  st.slow = st.ema > SLOW_FRAME ? st.slow + dt : 0;
+  st.trip = st.slow >= SLOW_FOR;
+  return st;
 }

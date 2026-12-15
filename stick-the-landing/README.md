@@ -125,6 +125,108 @@ the press) with about 5 of them Perfect; a required double over about 8, 3–5 o
   pit. Tap-anywhere still flips (the HUD's buttons never do).
 - Landscape and desktop keep the original 11.8 m follow camera exactly.
 
+## Backgrounds, effects, replays and quality (Phase 7)
+
+Everything here is drawing only: the render code reads the game but never writes to it, and the
+simulation is identical with rendering and recording on or off (a test proves it). All art is
+drawn in code: no image or audio files.
+
+### Theme data and how a background is made
+
+Each theme in `js/themes.js` has a `scene` (the full format is documented at the top of that file):
+
+```js
+scene: {                                     // the Yard, shortened
+  seed: 7,                                   // the same scene on every visit
+  sky: { stops: [[0, '#3a78cf'], [0.55, '#86b6e6'], [1, '#ffd9a8']],
+         glow: { x: 0.14, y: 0.2, r: 0.035, color: '#fff3c4', halo: 'rgba(255, 236, 180, 0.35)' },
+         clouds: { count: 6, color: 'rgba(255, 255, 255, 0.85)', y: [0.08, 0.38], speed: 0.25, size: 1.6 }, birds: 3 },
+  light: { dir: -1, tint: '#ffd9a8', grade: ['rgba(255, 220, 160, 0.08)', 'rgba(60, 40, 20, 0.10)'], outline: '#1f2a44' },
+  weather: { kind: 'motes', count: 24, color: 'rgba(255, 250, 220, 0.75)' },
+  layers: [                                  // 4-6, far first; factor 0 = fixed, 1 = moves with the world
+    { kind: 'hills', factor: 0.08, base: 0.2, color: '#b3cbe4', h: [1.6, 3.2], waves: [2, 6] },
+    { kind: 'skyline', factor: 0.16, base: 0.4, color: '#9dbbdc', h: [1.5, 3.6], w: [1.2, 2.4],
+      windows: { color: 'rgba(255, 245, 220, 0.35)', lit: 0.5, dark: 0.5 } },
+    // ... two more layers ...
+    { kind: 'trees', factor: 0.5, base: 0.0, color: '#5a86b2', h: [1.4, 2.4], gap: [1.2, 4], detail: true },  // dropped on Low
+  ],
+  foreground: { kinds: ['grass', 'bush', 'post'], color: '#26402a', factor: 1.35, gap: [5, 10] },
+},
+ground: { fill: '#5d4a3a', top: '#7cc45a', topH: 0.12, texture: 'soil', topTexture: 'grass' },
+```
+
+The pipeline:
+1. `js/backdrop.js` (pure, seeded) turns each layer into primitives (rectangles, polygons, circles,
+   lines) over an 80 m span that tiles seamlessly, plus lists of moving details: blinking windows,
+   beacons, crane hooks, water glints. Layer kinds: hills, ridge, skyline, trees, cranes, masts,
+   sea, tents, domes, terraces. Foreground kinds: grass, bush, post, rock, vent, cone, bollard,
+   rail, pine, drum.
+2. `js/scenery.js` paints them. The sky (its gradient, sun or moon glow) is drawn once into an
+   offscreen canvas per screen size. Each layer is drawn once into a strip wider than the screen;
+   it is redrawn only when the camera leaves the strip, and is otherwise copied 1:1 each frame.
+   Clouds and foreground pieces are small cached sprites. Stars, blinking lights, aircraft, birds,
+   weather and water glints are drawn live, from the theme's seed.
+3. Depth: far layers are drawn smaller and move less (`factor`). A replay's zoom moves near
+   layers more than far ones.
+4. The foreground (`factor` > 1) passes in front of the world at the bottom edge. Each piece fades
+   out as it nears the player, the spawn, the finish zone (with its flag) or a pit opening
+   (`foregroundAlpha` in `backdrop.js`, pure geometry), so it never covers them.
+5. Terrain: each ground and solid kind has a procedural texture tile (`TEXTURES` in `scenery.js`:
+   soil, grass, tar, brick, concrete, metal, wood, rock, snow, regolith, sand, sawdust, fabric),
+   tinted by the theme's light. On High, tops get a highlight and the side away from the light a
+   shade.
+6. The player keeps the outfit's colours, with an outline in the theme's outline colour and, on
+   High, soft shading from the light's side.
+
+To author a layered theme: copy a theme and change its colours and seed. Pick 4-6 layer kinds with
+factors rising from about 0.06 to 0.5, keep the nearest layers' tops below the play area, and mark
+the busiest layers `detail: true` so Low drops them. Then check every level that uses the theme on
+desktop and in portrait. Pits must stay dark and the zone clearly visible.
+
+### Effects
+
+- Trail (High): up to 4 fading copies of the body from recent ticks, stronger the faster the
+  spin.
+- Landing dust: scaled by the impact speed and coloured by the surface landed on. A hard landing
+  also shakes the camera.
+- A Perfect gives a white flash at the feet; a double or more gives a bigger burst.
+- Camera shake is capped at 0.12 m and is off under `prefers-reduced-motion`.
+- Particles are capped: 220 on High, 60 on Low.
+
+### Instant replay
+
+- `js/replay.js` records every body part, crate and platform after each tick into a ring buffer:
+  1200 ticks (20 s), at most 0.74 MB (The Yard, with its crates). Nothing is simulated again: a replay only
+  plays recorded frames, interpolated between ticks.
+- Automatic replays, in the campaign only, after a landing that is:
+  - a double or more (700° and up);
+  - a Perfect with a streak of 3 or more;
+  - on an objective with `replay: true` (an optional flag for future setpieces; no current
+    objective has it).
+- They start 0.6 s after the result shows. They cover take-off to touchdown plus 40 ticks, played
+  at 0.35× (long low-gravity flights at up to 0.5×, so the air part lasts at most 5.5 s). The
+  crouch and the tail play at 0.7×, with a brief hold at the apex.
+- The camera eases from the live view to a closer one (×1.45) that follows the body and keeps the
+  landing surface in view, then eases back.
+- During a replay the game is not stepped, so the next spawn waits. A replay never changes a
+  result, score, life or save.
+- Any key, click or tap skips a replay (the HUD's buttons still work).
+- The start and pause screens have a "Replays: on/off" toggle, for automatic replays.
+- Under reduced motion there are no automatic replays, and a requested replay has no zoom or pan.
+- Practice: no automatic replays. Press V, or "Watch the replay", to replay the last attempt.
+- The tutorial has no replays.
+
+### Quality
+
+High or Low, from the "Quality" button on the start and pause screens:
+- Low drops the weather, the trail, the flyers, the layers marked `detail`, the texture fills, the
+  colour grade and the shading.
+- Low draws at most 1.5 canvas pixels per CSS pixel (High: 2). The framing is the same; only the
+  sharpness differs.
+- If frames on High average over 20 ms for 3 s of play (not counting the first second after a
+  level starts), the game switches to Low once and says so. It does not switch again, even if you
+  choose High afterwards.
+
 ## Sound
 
 Every sound is made in code with WebAudio (`js/audio.js`): the crouch and take-off, a whoosh that
@@ -223,6 +325,9 @@ Other keys (each sanitized on load; anything missing or malformed falls back to 
 - `stick-the-landing.stats` (Phase 6): `{ version: 1, campaign: {...}, practice: {...} }`, each with
   `flips, landings: { perfect, good, sloppy }, missed, wipeouts, pits, bestRotation, bestStreak,
   levels, time`. A corrupt key loads as zeros.
+- `stick-the-landing.display` (Phase 7): `{ quality: 'high' | 'low', autoReplay, autoLowDone }`.
+  These display settings have their own key rather than joining `.settings`, so the settings
+  format (and the tests that pin it) are unchanged.
 
 ## Code
 
@@ -236,9 +341,11 @@ Other keys (each sanitized on load; anything missing or malformed falls back to 
 | `js/physics.js` | planck world (per-level gravity), terrain boxes and convex polygons, crates, moving platforms (kinematic, moved by velocity), contact counting per body part, impact speeds for the sound, the fixed step |
 | `js/levels.js` | World 1's five levels as data (format documented at the top of the file), `surfaceY`, `starsFor`, `trampolineAt`, `allowedShapes` |
 | `js/world2.js`, `js/worlds.js` | World 2's five levels (same format plus trampolines, platforms, gravity, `shapes`); the two worlds, their star gates and `CAMPAIGN` (every level in order) |
-| `js/themes.js` | per-level colours, sky and parallax background |
+| `js/themes.js` | per-level colours and each theme's layered scene (format at the top of the file) |
+| `js/backdrop.js`, `js/scenery.js` | Phase 7: seeded scene generation and the foreground fade (pure); painting the sky, layers, weather, foreground and terrain textures with cached canvases |
+| `js/effects.js`, `js/replay.js` | Phase 7: dust, flashes, bursts and the capped shake; the replay recorder (ring buffer), playback, cinematic camera and trigger rules |
 | `js/game.js` | rules: builds the world from terrain and bounds, objectives, score, lives, pits (`killY`), outcomes, resets |
-| `js/render.js` | canvas drawing, interpolation between physics states, follow camera, debug colliders |
+| `js/render.js` | canvas drawing, interpolation between physics states, follow camera, replay frames, quality, debug colliders |
 | `js/hud.js`, `js/input.js`, `js/save.js`, `js/main.js` | HUD, trick cue and screens, one-button input, per-level progress and migration, the loop, screen flow and sound hooks |
 | `js/audio.js`, `js/settings.js` | the WebAudio synthesiser (a silent no-op without WebAudio), the sound settings |
 | `js/practice.js`, `js/tutorial.js`, `js/outfits.js`, `js/stats.js`, `js/framing.js` | Phase 6, all pure: the fixed-step clock (slow motion) and practice's result line; the tutorial's steps and explanations; the outfit palettes and unlocks; the stats counting and storage; the portrait frame |
@@ -336,3 +443,18 @@ identical ticks through the clock, the game's hold count matching the solver's, 
 the generated window data (source hash, coverage, re-solved samples), the tutorial's steps and a
 tutorial game, outfit unlocks and sanitizing, stats counting, isolation, reset and corrupt keys, and
 the portrait frame on all 46 objectives.
+
+`node --test tests/music/stick-the-landing-visuals.test.mjs` covers Phase 7 without a DOM:
+- every theme's scene: layer count, order and kinds, capped weather, textures;
+- seeded generation: the same scene every time and a different one per theme;
+- the foreground fade geometry;
+- the replay buffer cap and ring order;
+- frame-for-frame playback: every frame in order, exactly the recorded state;
+- segments that never cross a respawn;
+- the simulation identical with rendering, effects, recording and replays on or off, on three
+  levels;
+- the simulation never importing render code;
+- the replay trigger rules;
+- the display settings' sanitizing;
+- the auto-Low watch;
+- the particle and shake caps.

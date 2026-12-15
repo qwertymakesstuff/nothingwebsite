@@ -1,7 +1,15 @@
-// Canvas 2D drawing: sky, parallax background, terrain, crates, the finish zone and the player.
-// Everything is drawn in code. Colours and the background come from the level's theme
-// (themes.js); only the player's colours live here. Bodies are drawn between their last two
-// physics states (interpolated) so motion is smooth at any display refresh rate.
+// Canvas 2D drawing: the layered background (scenery.js), terrain, crates, the finish zone, the
+// player and the flip effects (effects.js). Everything is drawn in code. Colours and the background
+// come from the level's theme (themes.js); the player's colours from the outfit. Bodies are drawn
+// between their last two physics states (interpolated) so motion is smooth at any refresh rate.
+//
+// Phase 7: the renderer only reads the game. During a replay (replay.js) every body is drawn from
+// the recorded frame instead (this.pose), with the replay's own camera; the live camera is left
+// as it was, so the view picks up exactly where it stopped.
+//
+// Draw order: sky and parallax layers -> pits, zone fill, terrain, platforms, crates -> the
+// light's grade wash (High) -> zone lines and flag, motion trail, player, effects -> weather ->
+// foreground silhouettes (faded near the player, the spawn, the zone and the pits).
 
 import { VIEW_W, VIEW_H, CAMERA_OFFSET_Y } from './config.js';
 import { CAMERA_SMOOTH_X, CAMERA_SMOOTH_Y } from './tuning.js';
@@ -9,6 +17,8 @@ import { THEMES, COMMON } from './themes.js';
 import { surfaceY } from './levels.js';
 import { OUTFITS } from './outfits.js';
 import { portraitFrame, portraitCameraY } from './framing.js';
+import { Scenery, mix } from './scenery.js';
+import { Effects, HARD_LANDING } from './effects.js';
 
 // The skin is the same in every outfit; the rest comes from the outfit (outfits.js, Phase 6).
 const SKIN = { skin: '#f2c6a0', skinDark: '#d9a47c', sole: '#30333a' };
@@ -39,10 +49,26 @@ function interp(body, alpha) {
 const TRAMPOLINE_LOOK = { fill: '#cfd6e3', edge: '#3d4b66', bed: '#1d2333' };
 const PLATFORM_LOOK = { fill: '#7f8aa0', edge: '#4c5568', pattern: 'girder', stripe: '#ffd23f' };
 
+// an offscreen canvas for the caches
+const browserCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
+
+// Low quality draws at most this many canvas pixels per CSS pixel (High: 2). The framing is in
+// canvas pixels throughout, so only the sharpness changes.
+export const LOW_DPR = 1.5;
+
 export class Renderer {
-  constructor(canvas) {
+  // opts.makeCanvas: offscreen canvases (tests pass a stub)
+  constructor(canvas, opts = {}) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
+    this.scenery = new Scenery(opts.makeCanvas || browserCanvas);
+    this.fx = new Effects();
+    this.quality = 'high';      // 'high' | 'low' (settings.js display settings)
+    this.reduced = false;       // prefers-reduced-motion: no shake, no automatic replays
+    this.replay = null;         // a Replay while one plays (main.js)
+    this.recorder = null;       // the Recorder, for the motion trail
+    this.pose = null;           // the replay frame being drawn
+    this.view = null;           // the last frame's view (camera, scale), for tests and effects
     this.cam = { x: 0, y: 0, snap: true };
     this.debug = false;
     this.layers = null;
@@ -65,33 +91,41 @@ export class Renderer {
     PART_COLORS = partColors(COLORS);
   }
 
-  // The parallax silhouettes for a theme, generated once from its fixed seed.
+  // The theme's scene: generated once from its fixed seed (backdrop.js), painted by scenery.js.
   setTheme(key) {
-    if (this.themeKey === key) return;
-    this.themeKey = key;
-    this.theme = THEMES[key] || THEMES.yard;
-    const px = this.theme.parallax;
-    let seed = px.seed || 1;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    const make = L => {
-      if (!L) return [];
-      const out = [];
-      const jitter = L.jitter ?? L.spacing * 0.45, w = L.w || [1, 1], h = L.h || [1, 1];
-      for (let i = 0; i < L.count; i++) {
-        const item = { x: i * L.spacing + rnd() * jitter, w: w[0] + rnd() * w[1], h: h[0] + rnd() * h[1] };
-        if (L.shape !== 'hills') item.lit = rnd() > 1 - (L.lit ?? 0);
-        out.push(item);
-      }
-      return out;
-    };
-    this.layers = { far: make(px.far), near: make(px.near) };
-    this.starsky = px.starsky ? Array.from({ length: 90 }, () => ({ x: rnd(), y: rnd() * 0.7, r: 0.5 + rnd() * 1.2, a: 0.4 + rnd() * 0.6 })) : null;
+    if (this.themeKey !== key) { this.themeKey = key; this.theme = THEMES[key] || THEMES.yard; this.fx.reset(); }
+    this.scenery.setTheme(this.theme, this.quality);
+  }
+
+  setQuality(q) { this.quality = q === 'low' ? 'low' : 'high'; this.fx.quality = this.quality; if (this.theme) this.scenery.setTheme(this.theme, this.quality); }
+  setReduced(on) { this.reduced = !!on; this.fx.reduced = this.reduced; }
+  get high() { return this.quality === 'high'; }
+
+  // A body's position: from the replay frame while one plays, else interpolated live.
+  // key: a part name, 'c<i>' (crate) or 'p<i>' (platform)
+  at(body, key, alpha) {
+    if (this.pose) {
+      if (/^c\d+$/.test(key)) return this.pose.crates[+key.slice(1)];
+      if (/^p\d+$/.test(key)) return this.pose.platforms[+key.slice(1)];
+      return this.pose.parts[key];
+    }
+    return interp(body, alpha);
+  }
+
+  // The zone as drawn: on a moving platform during a replay it follows the recorded platform.
+  zoneOf(game) {
+    const z = game.objective.finish;
+    if (!this.pose || !z.on) return game.zone;
+    const i = game.platforms.findIndex(b => b.getUserData().def.id === z.on);
+    if (i < 0) return game.zone;
+    const d = game.platforms[i].getUserData().def, c = this.pose.platforms[i];
+    return { ...z, x: z.x + c.x - (d.x + d.w / 2), y: z.y + c.y - (d.y + d.h / 2) };
   }
 
   // Sizes the canvas to its CSS box at device resolution.
   resize() {
     const r = this.canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const dpr = Math.min(window.devicePixelRatio || 1, this.quality === 'low' ? LOW_DPR : 2);   // Low: fewer pixels, same framing
     const w = Math.max(1, Math.round(r.width * dpr)), h = Math.max(1, Math.round(r.height * dpr));
     if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
     // Landscape (and desktop): the 16:9 frame, 11.8 m wide, exactly as before. Portrait: the
@@ -156,124 +190,120 @@ export class Renderer {
   draw(game, alpha, dt) {
     this.resize();
     this.setTheme(game.level.theme);
-    this.updateCamera(game, alpha, dt);
-    const { ctx, canvas, theme } = this;
-    const W = canvas.width, H = canvas.height, s = this.scale;
+    this.updateCamera(game, alpha, dt);      // the live camera, exactly as before (frozen in a replay)
+    const { ctx, canvas } = this;
+    const W = canvas.width, H = canvas.height;
+    let cam = this.cam, zoom = 1;
+    if (this.replay) {
+      this.pose = this.replay.pose;
+      const z = this.zoneOf(game);
+      const c = this.replay.camera(this.cam, dt, { floorY: Math.min(z.y, game.objective.spawn.y), viewH: (canvas.height / this.scale) });
+      cam = c; zoom = c.zoom;
+      if (this.replay.crossedTouchdown) this.landingDust(game, this.pose.parts, this.replay.impact || 4);
+    } else this.pose = null;
+    this.fx.update(dt);
+    const sh = this.fx.offset, s = this.scale * zoom;
+    const v = { W, H, s, zoom, camX: cam.x + sh.x, camY: cam.y + sh.y, cy: this.cy, t: performance.now() / 1000, dpr: this.dpr || 1 };
+    this.view = v;
+    this.scenery.texScale = this.scale;      // texture tiles at their on-screen size (unzoomed)
+    const world = () => ctx.setTransform(s, 0, 0, -s, W / 2 - v.camX * s, this.cy + v.camY * s);
 
-    const sky = ctx.createLinearGradient(0, 0, 0, H);
-    sky.addColorStop(0, theme.sky[0]);
-    sky.addColorStop(1, theme.sky[1]);
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, W, H);
-    this.drawParallax(W, H, s);
-
+    this.scenery.drawBack(ctx, v);
     ctx.save();
-    // world transform: meters, y up
-    ctx.setTransform(s, 0, 0, -s, W / 2 - this.cam.x * s, this.cy + this.cam.y * s);
+    world();
     this.drawPits(game);
     this.drawZoneBack(game);
     this.drawLevel(game);
     this.drawPlatforms(game, alpha);
+    game.crates.forEach((c, i) => { if (this.pose ? this.pose.crates[i].active : c.isActive()) this.drawCrate(c, alpha, 'c' + i); });
+    const grade = this.theme.scene?.light?.grade;
+    if (this.high && grade) { // the light's colour wash over the scene (not the zone or the player)
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      const key = `${W}x${H}|${grade}`;
+      if (!this.gradeCache || this.gradeCache.key !== key) {   // drawn once per size, then copied
+        const cv = this.scenery.makeCanvas(W, H), g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, H);
+        gr.addColorStop(0, grade[0]); gr.addColorStop(1, grade[1]);
+        g.fillStyle = gr; g.fillRect(0, 0, W, H);
+        this.gradeCache = { key, canvas: cv };
+      }
+      ctx.drawImage(this.gradeCache.canvas, 0, 0);
+      world();
+    }
     this.drawZone(game);
-    for (const c of game.crates) if (c.isActive()) this.drawCrate(c, alpha);
+    if (this.high) this.drawTrail(game);
     this.drawPlayer(game.player, alpha);
+    this.fx.draw(ctx);
     if (this.debug) this.drawColliders(game);
     ctx.restore();
+    this.scenery.drawWeather(ctx, v, dt);
+    this.scenery.drawFront(ctx, v, this.protectRects(game, alpha));
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
   }
 
-  drawParallax(W, H, s) {
-    const { ctx } = this;
-    const P = this.theme.parallax;
-    const ox = this.cam.x * P.factor, oy = this.cam.y * P.factor;
-    const horizon = this.cy + (oy + P.horizon) * s; // the layer's base line moves less than the world
-    const px = x => (x - ox) * s + W / 2 - 10 * s;
-    const disc = P.sun || P.moon;
-    if (this.starsky) {
-      for (const st of this.starsky) { ctx.fillStyle = `rgba(255, 255, 255, ${st.a})`; ctx.fillRect(st.x * W, st.y * H, st.r, st.r); }
+  // Screen rectangles the foreground must never cover: the player, the spawn mark, the finish zone
+  // (with its flag) and every pit opening.
+  protectRects(game, alpha) {
+    const v = this.view, X = x => (x - v.camX) * v.s + v.W / 2, Y = y => v.cy - (y - v.camY) * v.s;
+    const rect = (x0, y0, x1, y1) => ({ x0: X(x0), y0: Y(y1), x1: X(x1), y1: Y(y0) });
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const name of DRAW_ORDER) {
+      const b = game.player.body.parts[name]; if (!b) continue;
+      const p = this.at(b, name, alpha);
+      x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
     }
-    if (disc) {
-      ctx.fillStyle = disc.color;
-      ctx.globalAlpha = 0.25;
-      ctx.beginPath(); ctx.arc(disc.x * W, disc.y * H, disc.r * W * 1.8, 0, Math.PI * 2); ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.beginPath(); ctx.arc(disc.x * W, disc.y * H, disc.r * W, 0, Math.PI * 2); ctx.fill();
-    }
-    this.drawLayer(P.far, this.layers.far, px, horizon, s, W, H, true);
-    if (P.water) {
-      ctx.fillStyle = P.water.color;
-      ctx.fillRect(0, horizon, W, H - horizon);
-      ctx.fillStyle = P.water.shine;
-      for (let i = 0; i < 14; i++) {
-        const y = horizon + (i * i * 0.04 + 0.1) * s, w = (1.5 + (i % 4)) * s;
-        ctx.fillRect(((i * 7.3 - ox * 0.5) % 24 + 24) % 24 * s - w, y, w, 0.04 * s);
-      }
-    }
-    this.drawLayer(P.near, this.layers.near, px, horizon, s, W, H, false);
+    const z = this.zoneOf(game), sp = game.objective.spawn;
+    const out = [rect(x0 - 0.4, y0 - 0.4, x1 + 0.4, y1 + 0.4), rect(z.x, z.y - 0.2, z.x + z.w, z.y + z.h + 1.4), rect(sp.x - 0.5, sp.y, sp.x + 0.5, sp.y + 2.1)];
+    for (const g of this.pitGaps(game)) out.push(rect(g.x0, game.level.killY, g.x1, g.top));
+    return out;
   }
 
-  drawLayer(L, items, px, horizon, s, W, H, far) {
-    if (!L) return;
-    const { ctx } = this;
-    ctx.fillStyle = L.color;
-    ctx.strokeStyle = L.color;
-    if (L.shape === 'hills') {
-      ctx.beginPath();
-      ctx.moveTo(0, H);
-      for (const h of items) {
-        ctx.moveTo(px(h.x), horizon);
-        ctx.ellipse(px(h.x + h.w / 2), horizon, (h.w / 2) * s, h.h * s, 0, Math.PI, 0);
-      }
-      ctx.fill();
-    } else if (L.shape === 'blocks') {
-      for (const b of items) {
-        const x = px(b.x + 3), w = b.w * s, h = b.h * s, top = horizon - h + 0.6 * s;
-        ctx.fillRect(x, top, w, h);
-        if (L.tanks && b.lit) { // a water tank on legs
-          ctx.fillRect(x + w * 0.3, top - 0.5 * s, 0.45 * s, 0.35 * s);
-          ctx.fillRect(x + w * 0.33, top - 0.15 * s, 0.05 * s, 0.15 * s);
-          ctx.fillRect(x + w * 0.3 + 0.36 * s, top - 0.15 * s, 0.05 * s, 0.15 * s);
-        }
-        if (b.lit && L.lights) {
-          ctx.fillStyle = L.lights;
-          let n = Math.floor(b.x * 97);
-          for (let wy = 0.4; wy < b.h - 0.3; wy += 0.6) for (let wx = 0.2; wx < b.w - 0.25; wx += 0.45) {
-            n = (n * 1103515245 + 12345) % 2147483648; // a fixed pattern of dark windows
-            if (L.dark && n / 2147483648 < L.dark) continue;
-            ctx.fillRect(x + wx * s, top + wy * s, 0.18 * s, 0.25 * s);
-          }
-          ctx.fillStyle = L.color;
-        }
-      }
-    } else if (L.shape === 'cranes') {
-      s *= L.scale ?? 1;
-      ctx.lineWidth = Math.max(1, 0.08 * s);
-      for (const c of items) {
-        const x = px(c.x + 2), top = horizon - c.h * s;
-        ctx.fillRect(x - 0.12 * s, top, 0.24 * s, c.h * s + s);           // tower
-        ctx.fillRect(x - 3.2 * s, top, 7.5 * s, 0.16 * s);                 // jib and counter-jib
-        ctx.fillRect(x + 0.12 * s, top - 0.9 * s, 0.08 * s, 0.9 * s);      // top mast
-        ctx.beginPath();
-        ctx.moveTo(x + 0.16 * s, top - 0.9 * s); ctx.lineTo(x + 4.2 * s, top);
-        ctx.moveTo(x + 0.16 * s, top - 0.9 * s); ctx.lineTo(x - 3.1 * s, top);
-        ctx.moveTo(x + 3 * s, top); ctx.lineTo(x + 3 * s, top + 2.2 * s); // hook line
-        ctx.stroke();
-        ctx.fillRect(x - 3.2 * s, top + 0.16 * s, 0.9 * s, 0.45 * s);      // counterweight
-      }
-    } else if (L.shape === 'masts') {
-      s *= L.scale ?? 1;
-      ctx.lineWidth = Math.max(1, 0.05 * s);
-      for (const m of items) {
-        const x = px(m.x + 1), w = (2.6 + m.w) * s, y = horizon + 0.15 * s;
-        ctx.beginPath();
-        ctx.moveTo(x, y - 0.45 * s); ctx.lineTo(x + w, y - 0.45 * s); ctx.lineTo(x + w - 0.4 * s, y); ctx.lineTo(x + 0.3 * s, y);
-        ctx.fill();
-        ctx.fillRect(x + w * 0.55, y - 0.9 * s, w * 0.25, 0.45 * s);      // cabin
-        ctx.fillRect(x + w * 0.3, y - (2.2 + m.h) * s, 0.06 * s, (1.8 + m.h) * s);
-        ctx.beginPath(); ctx.moveTo(x + w * 0.3, y - (2.2 + m.h) * s); ctx.lineTo(x + 0.1 * s, y - 0.45 * s);
-        ctx.moveTo(x + w * 0.3, y - (2.2 + m.h) * s); ctx.lineTo(x + w * 0.9, y - 0.45 * s); ctx.stroke();
-      }
+  // gaps between ground pieces (pits), cached per level
+  pitGaps(game) {
+    if (this.gapsFor === game.level) return this.gaps;
+    const gr = game.level.terrain.filter(t => t.kind === 'ground').sort((a, b) => a.x - b.x);
+    this.gaps = [];
+    for (let i = 1; i < gr.length; i++) {
+      const a = gr[i - 1], b = gr[i];
+      if (b.x > a.x + a.w + 0.05) this.gaps.push({ x0: a.x + a.w, x1: b.x, top: Math.max(a.y + a.h, b.y + b.h) });
     }
-    if (far) { ctx.fillStyle = L.color; ctx.fillRect(0, horizon, W, H - horizon); }
+    this.gapsFor = game.level;
+    return this.gaps;
+  }
+
+  // ── Effects (Phase 7): fed the game's events by main.js; they read positions only ──
+  onEvent(game, e) {
+    const parts = game.player.body.parts;
+    const pt = name => { const p = parts[name].getPosition(); return { x: p.x, y: p.y }; };
+    if (e.type === 'touchdown') {
+      this.landingDust(game, { FootL: pt('FootL'), FootR: pt('FootR') }, e.impact);
+      if (e.impact > HARD_LANDING) this.fx.shake(Math.min(0.1, (e.impact - HARD_LANDING) * 0.025));
+    } else if (e.type === 'fail' && e.reason !== 'pit') this.fx.shake(0.07);
+    else if (e.type === 'complete') {
+      const t = pt('MiddleTorso'), dbl = e.rotation >= 700;
+      if (e.grade === 'perfect') this.fx.flash(t.x, t.y, dbl);
+      if (dbl) this.fx.burst(t.x, t.y, e.grade === 'perfect');
+    }
+  }
+
+  landingDust(game, feet, impact) {
+    const x = (feet.FootL.x + feet.FootR.x) / 2, y = Math.min(feet.FootL.y, feet.FootR.y) - 0.03;
+    this.fx.dust(x, y, impact, mix(this.surfaceColor(game, x, y), '#ffffff', 0.25));
+  }
+
+  // the colour of whatever is under (x, y): terrain top, a trampoline bed, a platform deck
+  surfaceColor(game, x, y) {
+    const th = this.theme;
+    for (const t of game.level.terrain) {
+      if (t.points || x < t.x - 0.05 || x > t.x + t.w + 0.05 || Math.abs(t.y + t.h - y) > 0.35) continue;
+      if (t.kind === 'ground') return th.ground.top;
+      if (t.kind === 'trampoline') return '#ffffff';
+      return (th.solids[t.kind] || th.solids.box).fill;
+    }
+    for (const b of game.platforms) {
+      const p = b.getPosition(), d = b.getUserData().def;
+      if (Math.abs(x - p.x) < d.w / 2 + 0.1 && Math.abs(p.y + d.h / 2 - y) < 0.35) return (th.solids.mover || PLATFORM_LOOK).fill;
+    }
+    return th.ground.top;
   }
 
   // The dark below the ground, which shows through any gap in the terrain (pits).
@@ -305,7 +335,7 @@ export class Renderer {
       if (t.kind === 'trampoline') { this.drawTrampoline(t, game); continue; }
       const st = theme.solids[t.kind] || theme.solids.box;
       if (t.points) {
-        ctx.fillStyle = st.fill;
+        ctx.fillStyle = this.scenery.pattern(ctx, st.texture, st.fill) || st.fill;
         ctx.beginPath();
         t.points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
         ctx.closePath();
@@ -339,20 +369,36 @@ export class Renderer {
   drawGround(t, b) {
     const { ctx, theme } = this;
     const x0 = t.x <= b.minX + 1e-6 ? t.x - 30 : t.x, x1 = t.x + t.w >= b.maxX - 1e-6 ? t.x + t.w + 30 : t.x + t.w;
-    const top = t.y + t.h;
-    ctx.fillStyle = theme.ground.fill;
+    const top = t.y + t.h, G = theme.ground;
+    ctx.fillStyle = this.scenery.pattern(ctx, G.texture, G.fill) || G.fill;
     ctx.fillRect(x0, top - 60, x1 - x0, 60);
-    ctx.fillStyle = theme.ground.top;
-    ctx.fillRect(x0, top - theme.ground.topH, x1 - x0, theme.ground.topH);
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.25)'; // shaded pit walls
-    if (x0 === t.x) ctx.fillRect(t.x, top - 60, 0.12, 60 - theme.ground.topH);
-    if (x1 === t.x + t.w) ctx.fillRect(x1 - 0.12, top - 60, 0.12, 60 - theme.ground.topH);
+    if (this.high) { // the soil darkens just under the top strip
+      const g = ctx.createLinearGradient(0, top - G.topH, 0, top - G.topH - 0.5);
+      g.addColorStop(0, 'rgba(0, 0, 0, 0.22)'); g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = g; ctx.fillRect(x0, top - G.topH - 0.5, x1 - x0, 0.5);
+    }
+    ctx.fillStyle = this.scenery.pattern(ctx, G.topTexture, G.top) || G.top;
+    ctx.fillRect(x0, top - G.topH, x1 - x0, G.topH);
+    if (this.high) { ctx.fillStyle = 'rgba(255, 255, 255, 0.22)'; ctx.fillRect(x0, top - 0.025, x1 - x0, 0.025); }
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.3)'; // shaded pit walls, with a bright lip so a pit's edge reads
+    if (x0 === t.x) ctx.fillRect(t.x, top - 60, 0.14, 60 - G.topH);
+    if (x1 === t.x + t.w) ctx.fillRect(x1 - 0.14, top - 60, 0.14, 60 - G.topH);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
+    if (x0 === t.x) ctx.fillRect(t.x, top - G.topH, 0.04, G.topH);
+    if (x1 === t.x + t.w) ctx.fillRect(x1 - 0.04, top - G.topH, 0.04, G.topH);
   }
 
   drawBox(s, st) {
     const { ctx } = this;
-    ctx.fillStyle = st.fill;
+    ctx.fillStyle = this.scenery.pattern(ctx, st.texture, st.fill) || st.fill;
     ctx.fillRect(s.x, s.y, s.w, s.h);
+    if (this.high) { // light from the theme's side: a lit top edge and a shaded far side
+      const dir = this.theme.scene?.light?.dir ?? -1;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+      ctx.fillRect(dir < 0 ? s.x + s.w - Math.min(0.14, s.w / 4) : s.x, s.y, Math.min(0.14, s.w / 4), s.h);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.fillRect(s.x, s.y + s.h - 0.05, s.w, 0.05);
+    }
     ctx.strokeStyle = st.edge;
     ctx.lineWidth = 0.06;
     ctx.strokeRect(s.x + 0.03, s.y + 0.03, s.w - 0.06, s.h - 0.06);
@@ -447,13 +493,13 @@ export class Renderer {
       const d = b.getUserData().def;
       for (const q of [{ x: d.x, y: d.y }, d.to]) { ctx.beginPath(); ctx.arc(q.x + d.w / 2, q.y + d.h / 2, 0.07, 0, Math.PI * 2); ctx.fill(); }
     }
-    for (const b of game.platforms) {
-      const d = b.getUserData().def, p = interp(b, alpha);
+    game.platforms.forEach((b, i) => {
+      const d = b.getUserData().def, p = this.at(b, 'p' + i, alpha);
       this.drawBox({ x: p.x - d.w / 2, y: p.y - d.h / 2, w: d.w, h: d.h }, st);
       // hazard stripes on the front edge
       ctx.fillStyle = st.stripe || '#ffd23f';
       for (let x = p.x - d.w / 2 + 0.1; x < p.x + d.w / 2 - 0.15; x += 0.4) ctx.fillRect(x, p.y - d.h / 2 + 0.06, 0.18, 0.06);
-    }
+    });
   }
 
   // The landing surface under x inside the zone: the zone's own floor when it rides a platform.
@@ -464,14 +510,14 @@ export class Renderer {
   // The zone's fill sits behind the terrain, so on a slope only the part above the surface shows.
   drawZoneBack(game) {
     const { ctx } = this;
-    const z = game.zone;
+    const z = this.zoneOf(game);
     ctx.fillStyle = COMMON.zone;
     ctx.fillRect(z.x, z.y, z.w, z.h);
   }
 
   drawZone(game) {
     const { ctx } = this;
-    const z = game.zone, surf = x => this.zoneSurface(game, z, x);
+    const z = this.zoneOf(game), surf = x => this.zoneSurface(game, z, x);
     const t = performance.now() / 1000;
     const top = z.y + z.h;
     ctx.strokeStyle = COMMON.zoneEdge;
@@ -509,9 +555,9 @@ export class Renderer {
     ctx.stroke();
   }
 
-  drawCrate(body, alpha) {
+  drawCrate(body, alpha, key) {
     const { ctx } = this;
-    const p = interp(body, alpha), h = body.getUserData().def.size / 2;
+    const p = this.at(body, key, alpha), h = body.getUserData().def.size / 2;
     ctx.save();
     ctx.translate(p.x, p.y);
     ctx.rotate(p.a);
@@ -527,15 +573,43 @@ export class Renderer {
     ctx.restore();
   }
 
+  // A part's outline as a path in its own frame (grow: extra size all round, for the outline).
+  partPath(name, def, grow) {
+    const { ctx } = this;
+    const kind = name.replace(/[LR]$/, '');
+    if (def.circle) { ctx.moveTo(def.circle + grow, 0); ctx.arc(0, 0, def.circle + grow, 0, Math.PI * 2); return; }
+    // Drawn a little larger than the collider so neighbouring parts overlap at the joints:
+    // limbs as capsules, torso pieces as blocks with soft corners.
+    const limb = kind === 'Arm' || kind === 'Forearm' || kind === 'Thigh' || kind === 'Calf';
+    const torso = MID.includes(name);
+    const hw = def.hw * (torso ? 1.0 : 1.05) + grow, hh = def.hh + (limb ? def.hw * 0.9 : torso ? 0.035 : 0) + grow;
+    const r = limb ? hw : torso ? 0.06 + grow : Math.min(hw, hh) * 0.6;
+    if (ctx.roundRect) ctx.roundRect(-hw, -hh, 2 * hw, 2 * hh, r); else ctx.rect(-hw, -hh, 2 * hw, 2 * hh);
+  }
+
   drawPlayer(player, alpha) {
     const { ctx } = this;
     const parts = player.body.parts;
-    const f = player.facing;
+    const f = this.pose ? this.pose.facing : player.facing;
+    const light = this.theme.scene?.light || {};
+    // 1. one outline behind every part, in a colour that reads against this theme's sky
+    ctx.fillStyle = light.outline || '#1a2238';
+    ctx.beginPath();
+    for (const name of DRAW_ORDER) {
+      const body = parts[name]; if (!body) continue;
+      const p = this.at(body, name, alpha);
+      ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
+      this.partPath(name, body.getUserData().def, 0.024);
+      ctx.restore();
+    }
+    ctx.fill();
+    // 2. the parts, far side first, each with soft shading from the theme's light (High)
+    const lx = (light.dir ?? -1) * 0.6, ly = 0.8;
     for (const name of DRAW_ORDER) {
       const body = parts[name];
       if (!body) continue;
       const def = body.getUserData().def;
-      const p = interp(body, alpha);
+      const p = this.at(body, name, alpha);
       const kind = name.replace(/[LR]$/, '');
       const far = def.side === 'L';
       const [fill, farFill] = PART_COLORS[kind];
@@ -543,9 +617,16 @@ export class Renderer {
       ctx.translate(p.x, p.y);
       ctx.rotate(p.a);
       ctx.fillStyle = far && farFill ? farFill : fill;
+      ctx.beginPath(); this.partPath(name, def, 0); ctx.fill();
+      if (this.high) {
+        const c = Math.cos(-p.a), sn = Math.sin(-p.a), ux = lx * c - ly * sn, uy = lx * sn + ly * c;
+        const R = def.circle || Math.max(def.hw, def.hh);
+        const g = ctx.createLinearGradient(ux * R, uy * R, -ux * R, -uy * R);
+        g.addColorStop(0, 'rgba(255, 255, 255, 0.18)'); g.addColorStop(0.5, 'rgba(255, 255, 255, 0)'); g.addColorStop(1, 'rgba(0, 0, 0, 0.2)');
+        ctx.fillStyle = g; ctx.fill();
+      }
       if (def.circle) {
         const r = def.circle;
-        ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
         // hair on the back and top of the head, an eye and an ear
         ctx.fillStyle = COLORS.hair;
         // from the top-front, over the top, to the back (mirrored when facing left)
@@ -558,21 +639,46 @@ export class Renderer {
         ctx.fillStyle = COLORS.skinDark;
         ctx.beginPath(); ctx.arc(-f * 0.01, -0.005, 0.025, 0, Math.PI * 2); ctx.fill();
       } else {
-        // Drawn a little larger than the collider so neighbouring parts overlap at the joints:
-        // limbs as capsules, torso pieces as blocks with soft corners.
-        const limb = kind === 'Arm' || kind === 'Forearm' || kind === 'Thigh' || kind === 'Calf';
-        const torso = MID.includes(name);
-        const hw = def.hw * (torso ? 1.0 : 1.05), hh = def.hh + (limb ? def.hw * 0.9 : torso ? 0.035 : 0);
-        const r = limb ? hw : torso ? 0.06 : Math.min(hw, hh) * 0.6;
-        ctx.beginPath();
-        if (ctx.roundRect) ctx.roundRect(-hw, -hh, 2 * hw, 2 * hh, r); else ctx.rect(-hw, -hh, 2 * hw, 2 * hh);
-        ctx.fill();
+        const hw = def.hw * (MID.includes(name) ? 1.0 : 1.05), hh = def.hh + (kind === 'Arm' || kind === 'Forearm' || kind === 'Thigh' || kind === 'Calf' ? def.hw * 0.9 : MID.includes(name) ? 0.035 : 0);
         if (kind === 'Foot') { ctx.fillStyle = COLORS.sole; ctx.fillRect(-hw, -hh, 2 * hw, 0.025); }
         if (name === 'UpperTorso') { ctx.fillStyle = COLORS.hoodieDark; ctx.fillRect(-f * hw * 0.2 - 0.02, -hh + 0.02, 0.04, 2 * hh - 0.04); }
         if (name === 'LowerTorso') { ctx.fillStyle = '#1b2440'; ctx.fillRect(-hw, hh - 0.04, 2 * hw, 0.04); }
       }
       ctx.restore();
     }
+  }
+
+  // The motion trail (High): ghost silhouettes from the recorded frames a few ticks back, as strong
+  // as the spin is fast. Read from the Recorder only.
+  drawTrail(game) {
+    const rec = this.recorder;
+    if (!rec || rec.size < 14) return;
+    const at = this.replay ? Math.floor(this.replay.pos) : rec.size - 1;
+    if (at < 13) return;
+    const state = rec.stateAt(at);
+    if (state !== 'jump' && state !== 'air') return;
+    const a0 = rec.frame(at).parts.LowerTorso.a, a1 = rec.frame(at - 2).parts.LowerTorso.a;
+    const spin = Math.abs(a0 - a1) * 30;           // rad/s
+    const strength = Math.max(0, Math.min(1, (spin - 2) / 8));
+    if (strength <= 0) return;
+    const { ctx } = this, parts = game.player.body.parts, serial = rec.serialAt(at);
+    ctx.fillStyle = COLORS.hoodie;
+    for (let k = 4; k >= 1; k--) {
+      const i = at - k * 3;
+      if (rec.serialAt(i) !== serial) continue;
+      const fr = rec.frame(i);
+      ctx.globalAlpha = strength * (0.42 - k * 0.08);
+      ctx.beginPath();
+      for (const name of DRAW_ORDER) {
+        const body = parts[name]; if (!body) continue;
+        const p = fr.parts[name];
+        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.a);
+        this.partPath(name, body.getUserData().def, 0);
+        ctx.restore();
+      }
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
   }
 
   drawColliders(game) {

@@ -177,5 +177,47 @@ On a phone held upright (iPhone Safari and Android Chrome), with every outfit at
 - [ ] Rotate to landscape mid-level: the original framing comes back; rotate again: portrait.
 - [ ] The tutorial prompt and the practice line sit under the HUD and stay readable.
 
+## 16. Backgrounds, a visual pass per level (Phase 7)
+
+On a desktop browser (High) and on a phone held upright, visit each level's first objective and
+check:
+- [ ] The Yard, Rooftops, Building Site, Harbour at Dusk, Night City, Bounce Park, The Quarry, Moon
+      Base, Big Top and The Summit each look like their old selves (the same colours and time of
+      day), with several layers of background moving at different speeds as the camera moves.
+- [ ] Reload: each background is exactly the same as before.
+- [ ] The player, the trick cue and the zone (with its flag) are never covered. Foreground
+      silhouettes at the bottom edge fade as you pass them.
+- [ ] Pits read as dangerous (dark, with a bright lip). Zones are easy to see against every sky.
+- [ ] Moving details: blinking windows (Rooftops, Night City), aircraft lights, crane hooks
+      (Building Site), glints on the water (Harbour), birds, and weather (rain in Night City, snow
+      on The Summit, confetti in the Big Top).
+- [ ] Rotate the phone: portrait and landscape both look right, with no gaps at the edges.
+
+## 17. Effects and replays (Phase 7)
+
+- [ ] A fast spin leaves a faint trail. Landings kick up dust in the surface's colour; a hard
+      landing shakes the view a little. A Perfect flashes at the feet; a double bursts.
+- [ ] In the campaign, a double (Moon Base 2), a triple (Moon Base 4), and the third Perfect in a
+      row (The Yard) each show the result, then a slow replay ("Replay" badge, letterbox) with a
+      closer camera and a short pause at the top of the flight. The next spawn waits for it.
+- [ ] Any key, click or tap skips a replay at once. Pause and the HUD's buttons still work during
+      one.
+- [ ] Score, lives, stars and the saved best are the same whether you watch or skip.
+- [ ] **Replays: off** (start or pause screen) stops automatic replays, and stays off after a
+      reload.
+- [ ] Practice: no automatic replays. After an attempt, V or **▶ Watch the replay** plays it, and
+      the button works again afterwards. The tutorial never replays.
+- [ ] With the system's Reduce Motion setting on: no shake and no automatic replays.
+
+## 18. Quality and a phone on Low (Phase 7)
+
+- [ ] **Quality: Low** (start or pause screen): no weather, trail or birds; fewer layers; flat
+      terrain colours; the same framing. It stays Low after a reload.
+- [ ] On a mid-range phone, play every level on Low: smooth (about 60 fps), with nothing missing
+      that matters for play. Try High as well and note whether it stays smooth.
+- [ ] On a slow device on High, after a few seconds of stutter the game switches to Low once and
+      says so. Choosing High again afterwards is kept.
+- [ ] Play for 5 minutes with many replays: no growing slowdown.
+
 Write down the device, OS and browser version for each run, and anything that differs from this
 list.
