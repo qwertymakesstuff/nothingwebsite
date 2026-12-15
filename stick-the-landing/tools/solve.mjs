@@ -33,10 +33,30 @@ import { SHAPE_ORDER } from '../js/tuning.js';
 export function attemptObjective(level, obj, hold, { wait = 30, maxTicks = 480, shape } = {}) {
   const game = new Game({ level, shape });   // a fresh world every time
   if (obj) { game.index = obj; game.spawn(); }
-  let td = null, out = null, first = null;
+  let td = null, out = null, first = null, headroom = null, tookOff = false;
+  const glass = [];
+  // Phase 8: the least room between any body part and a ceiling above it (m), from take-off until
+  // the attempt resolves; null if it never flies under a ceiling.
+  const ceilings = level.terrain.filter(t => t.ceiling && !t.points);
+  const room = () => {
+    for (const b of game.player.body.list) {
+      for (let f = b.getFixtureList(); f; f = f.getNext()) {
+        const bb = f.getAABB(0), x0 = bb.lowerBound.x, x1 = bb.upperBound.x, top = bb.upperBound.y;
+        for (const c of ceilings) {
+          if (x1 < c.x || x0 > c.x + c.w || top > c.y + c.h) continue;   // not under it
+          if (bb.lowerBound.y > c.y) continue;                            // above it
+          const gap = c.y - top;
+          if (headroom === null || gap < headroom) headroom = gap;
+        }
+      }
+    }
+  };
   for (let tick = 0; tick < maxTicks && !out; tick++) {
     game.step({ held: tick >= wait && tick < wait + hold });
+    if (tookOff && ceilings.length) room();
     for (const e of game.drainEvents()) {
+      if (e.type === 'takeoff') tookOff = true;
+      if (e.type === 'glass') glass.push(e.id);
       if (e.type === 'touchdown') td = e;
       if (e.type === 'complete' || e.type === 'outside' || e.type === 'short' || e.type === 'fail') out = e;
       if ((e.type === 'touchdown' || e.type === 'fail') && first === null) first = tick;
@@ -54,6 +74,8 @@ export function attemptObjective(level, obj, hold, { wait = 30, maxTicks = 480, 
     feet: p.feetPositions(),
     // the flight ended (touchdown or fail) before the button was let go: longer holds are the same
     stillHeld: first !== null && first < wait + hold,
+    glass,                 // Phase 8: pane ids broken, in order
+    headroom,              // Phase 8: least gap to a ceiling (m), or null
   };
 }
 
@@ -168,7 +190,7 @@ export function solveLevel(level, opts = {}) {
 export const WINDOWS_WAIT = 30;                                        // the reference press time
 export const WINDOWS_WAITS = [15, 30, 45, 60, 75, 90, 120, 150, 180];  // ticks after the spawn
 export const WINDOWS_MIN_HOLD = 1;
-export const WINDOW_SOURCES = ['js/config.js', 'js/tuning.js', 'js/levels.js', 'js/world2.js', 'js/worlds.js', 'js/physics.js', 'js/player.js', 'js/ragdoll.js', 'js/scoring.js', 'js/game.js', 'vendor/planck.mjs'];
+export const WINDOW_SOURCES = ['js/config.js', 'js/tuning.js', 'js/levels.js', 'js/world2.js', 'js/world3.js', 'js/worlds.js', 'js/physics.js', 'js/player.js', 'js/ragdoll.js', 'js/scoring.js', 'js/game.js', 'vendor/planck.mjs'];
 const ROOT = new URL('..', import.meta.url);
 
 // FNV-1a over the sources (line endings normalized), as 8 hex digits.

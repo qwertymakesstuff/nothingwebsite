@@ -11,8 +11,8 @@ import { Input, isUiTarget } from './input.js';
 import { CAMPAIGN as LEVELS, WORLDS, worldOf } from './worlds.js';   // every level, World 1 first
 import { THEMES } from './themes.js';
 import { defaultStorage, loadProgress, recordResult, isUnlocked, lockReason, levelBest, levelStars, totalStars, shapeUnlocked, unlockedShapes, newUnlocks } from './save.js';
-import { SHAPE_ORDER, DEFAULT_SHAPE, PLATFORM_MAX_SPEED } from './tuning.js';
-import { loadSettings, saveSettings } from './settings.js';
+import { SHAPE_ORDER, DEFAULT_SHAPE, PLATFORM_MAX_SPEED, RESULT_TIME } from './tuning.js';
+import { loadSettings, saveSettings, loadDisplay, saveDisplay, slowWatch } from './settings.js';
 import { createAudio } from './audio.js';
 import { GAME_NAME } from './config.js';
 // Phase 6
@@ -23,6 +23,9 @@ import { loadStats, saveStats, countEvent, addTime, resetStats } from './stats.j
 import { WINDOWS } from './windows.js';
 import { GRADE_LABEL } from './scoring.js';
 import { flipsWord } from './levels.js';
+// Phase 7
+import { breakFromRecord } from './buildings.js';
+import { Recorder, Replay, autoReplayWanted, isSetpiece, REPLAY_LEAD } from './replay.js';
 
 const storage = defaultStorage();
 const canvas = document.getElementById('view');
@@ -49,11 +52,29 @@ let stats = loadStats(storage);   // Phase 6: its own key (stats.js)
 let statsDirty = false, statsAt = 0;
 let last = performance.now();
 let fps = 60, fpsAcc = 0, fpsFrames = 0;
+// Phase 7: replays and display settings
+const display = loadDisplay(storage);     // quality, auto replays (their own key, settings.js)
+const motionQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+let reduced = !!motionQuery?.matches;
+let recorder = null;                      // every body after every tick (replay.js)
+let replay = null;                        // the Replay playing, or null
+let replayQueue = null;                   // an automatic replay waiting for its lead-in
+let flight = null;                        // the last attempt: { takeoff, touchdown, impact, end } ticks
+let frameWatch = null;                    // the automatic switch to Low (settings.js slowWatch)
+renderer.setQuality(display.quality);
+renderer.setReduced(reduced);
+motionQuery?.addEventListener?.('change', e => { reduced = e.matches; renderer.setReduced(reduced); });
 
 // mode / objective: practice and the tutorial (Phase 6); the campaign plays from objective 1
 function useLevel(i, { mode = 'campaign', objective = 0 } = {}) {
+  endReplay();
   levelIdx = i;
   game = new Game({ level: LEVELS[i], shape: playShape(), mode, objective });
+  recorder = new Recorder(game);
+  frameWatch = null;                 // the auto-Low watch starts again (with its grace period)
+  renderer.recorder = recorder;
+  replayQueue = null;
+  flight = null;
   frameEl.style.background = (THEMES[LEVELS[i].theme] || THEMES.yard).sky[0];
   renderer.snapCamera();
   clock.reset();
@@ -72,6 +93,8 @@ const statSection = () => (game.mode === 'campaign' ? 'campaign' : 'practice');
 
 function show(name, info) {
   flushStats();
+  if (name !== 'play' && name !== 'pause') endReplay();
+  if (name === 'play' && screen !== 'play') frameWatch = null;   // a fresh auto-Low watch after any menu
   screen = name;
   if (name !== 'play' && name !== 'pause') { hud.coach(null); hud.feedback(null); }
   input.setEnabled(name === 'play');
@@ -222,6 +245,8 @@ function setPaused(on) {
 
 function restartObjective() {
   if (screen !== 'play' && screen !== 'pause') return;
+  endReplay();
+  replayQueue = null;
   if (screen === 'pause') show('play');
   game.restartObjective();
 }
@@ -309,6 +334,7 @@ function playEvent(e) {
     case 'takeoff': audio.play('takeoff'); if (e.source === 'trampoline') audio.play('boing'); break;
     case 'touchdown': audio.play(e.grade === 'fail' ? 'impact' : 'land', e.grade === 'fail' ? { speed: e.impact } : { impact: e.impact, grade: e.grade }); break;
     case 'impact': audio.play('impact', e); break;
+    case 'glass': audio.play('shatter', { speed: Math.hypot(e.vx, e.vy) }); break;
     case 'fail': audio.play(e.reason === 'pit' ? ((THEMES[game.level.theme] || THEMES.yard).water ? 'splash' : 'fall') : 'wipeout'); break;
     case 'short': audio.play('short'); break;
     case 'outside': audio.play('miss'); break;
@@ -331,6 +357,7 @@ for (const [id, fn] of Object.entries({
   'btn-skip-tutorial': skipTutorial,
   'btn-tutorial-done': () => openSelect(),
   'btn-slow': () => { if (game.practice) setSlow(!slow); },
+  'btn-replay': watchReplay,
   'btn-select-back': openStart,
   'btn-pause': () => setPaused(true),
   'btn-restart': restartObjective,
@@ -371,8 +398,63 @@ for (const picker of document.querySelectorAll('.outfit-picker')) {
 }
 // Practice retry on the press itself: a quick tap can go down and up between two ticks, which the
 // game's own "press after the result" would miss. Buttons and menus are left alone.
+// ── Replays (Phase 7) ─────────────────────────────────────────────────────────
+// The game is not stepped while a replay plays, so the next spawn waits for it; results, scores,
+// lives and saves were all decided before it started. Tap, click or any key skips it.
+function startReplay(f) {
+  if (!f || f.takeoff === null) return false;
+  // take-off to landing; a setpiece (Phase 8) from the run-up, with the path camera
+  const path = isSetpiece(game.objective);
+  const seg = recorder.segment(f.takeoff, f.touchdown ?? f.end ?? game.tick, path);
+  if (!seg) return false;
+  replay = new Replay(recorder, seg, { touchdownTick: f.touchdown, takeoffTick: f.takeoff, reduced, path });
+  replay.impact = f.impact;
+  renderer.replay = replay;
+  hud.replayBadge(true);
+  hud.replayButton(false); replayButtonShown = false;   // the frame loop shows it again afterwards
+  frameEl.classList.add('replaying');
+  input.releaseAll();
+  return true;
+}
+function endReplay() {
+  if (!replay) return;
+  replay = null;
+  renderer.replay = null;
+  hud.replayBadge(false);
+  frameEl.classList.remove('replaying');
+  clock.reset();
+  input.releaseAll();
+}
+// practice: replays only on request (V or the button), of the attempt just finished
+function watchReplay() {
+  if (screen !== 'play' || !game.practice || !game.outcome || replay || !flight) return;
+  startReplay(flight);
+}
+function skipReplay(e) {
+  if (!replay || screen !== 'play') return;
+  if (e.type === 'pointerdown' && isUiTarget(e.target)) return;   // the HUD's buttons still work
+  if (e.type === 'keydown' && e.repeat) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  endReplay();
+}
+window.addEventListener('pointerdown', skipReplay, true);
+window.addEventListener('keydown', skipReplay, true);
+document.addEventListener('keydown', e => { if (e.code === 'KeyV' && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) watchReplay(); });
+
+// ── Display settings (Phase 7) ────────────────────────────────────────────────
+function setDisplay(change) {
+  Object.assign(display, change);
+  saveDisplay(storage, display);
+  renderer.setQuality(display.quality);
+  hud.syncDisplay(display);
+}
+for (const b of document.querySelectorAll('.quality-toggle')) b.addEventListener('click', () => setDisplay({ quality: display.quality === 'high' ? 'low' : 'high' }));
+for (const b of document.querySelectorAll('.replay-toggle')) b.addEventListener('click', () => setDisplay({ autoReplay: !display.autoReplay }));
+hud.syncDisplay(display);
+
 function retryOnPress(e) {
-  if (screen !== 'play' || !game.practice || !game.retryReady) return;
+  if (replay || screen !== 'play' || !game.practice || !game.retryReady) return;
   if (e.type === 'keydown' && (e.code !== 'Space' || e.repeat)) return;
   if (e.type === 'pointerdown' && isUiTarget(e.target)) return;
   game.restartObjective();
@@ -435,17 +517,48 @@ function frame(now) {
   if (fpsAcc >= 0.5) { fps = fpsFrames / fpsAcc; fpsAcc = 0; fpsFrames = 0; }
 
   const running = screen === 'play' && game.phase === 'play';
-  if (running) {
+  // Low quality, once, when High cannot keep up (frames over 20 ms for 3 s)
+  if (screen === 'play' && display.quality === 'high' && !display.autoLowDone) {
+    frameWatch = slowWatch(frameWatch, dt);
+    if (frameWatch.trip) {
+      setDisplay({ quality: 'low', autoLowDone: true });
+      hud.notice('Switched to Low quality to keep the game smooth. You can change it in the pause menu.');
+    }
+  }
+  if (running && replay) {
+    replay.update(dt);
+    // the shatter again when the play head crosses a break (the shards come from render.js)
+    for (const g of replay.glassCrossed()) {
+      const i = game.panes.findIndex((_, k) => g.bits & (1 << k));
+      const b = i >= 0 ? breakFromRecord(recorder, g.index, game.panes[i].getUserData().def) : null;
+      audio.play('shatter', { speed: b ? Math.hypot(b.vx, b.vy) : 5 });
+    }
+    if (replay.done) endReplay();
+  } else if (running) {
     // Slow motion (practice) feeds the clock half the real time: the ticks themselves are the same.
     // A frame too far behind drops its backlog instead of spiralling (FixedClock).
     const steps = clock.advance(dt, game.practice && slow ? SLOW_MOTION : 1);
-    for (let i = 0; i < steps; i++) game.step({ held: input.held });
+    for (let i = 0; i < steps; i++) {
+      game.step({ held: input.held });
+      recorder.capture(game);       // reads every body; the game never sees it
+      // an automatic replay starts once the result has shown for a moment (the game then waits)
+      if (replayQueue && game.pending && game.pending.time <= RESULT_TIME - REPLAY_LEAD + 1e-9) {
+        startReplay(replayQueue);
+        replayQueue = null;
+        break;
+      }
+    }
     addTime(stats, statSection(), dt);
     statsDirty = true;
     if (now - statsAt > 10000) { statsAt = now; flushStats(); }
     for (const e of game.drainEvents()) {
       hud.event(e);
       playEvent(e);
+      renderer.onEvent(game, e);
+      if (e.type === 'takeoff') flight = { takeoff: e.tick, touchdown: null, impact: 0, end: null };
+      else if (flight && e.type === 'touchdown' && flight.touchdown === null) { flight.touchdown = e.tick; flight.impact = e.impact; }
+      else if (flight && (e.type === 'landed' || e.type === 'fail') && flight.end === null) flight.end = e.tick;
+      if (e.type === 'complete' && flight && autoReplayWanted({ mode: game.mode, event: e, objective: game.objective, autoReplay: display.autoReplay, reduced })) replayQueue = { ...flight, end: flight.end ?? e.tick };
       countEvent(stats, statSection(), e);
       if (tutorial) tutorial.event(e);
       if (e.type === 'attemptOver' && game.practice) showPracticeFeedback(e);
@@ -467,6 +580,8 @@ function frame(now) {
       else if (e.type === 'tutorialDone') { markTutorialDone(); show('tutorial'); audio.play('stars', 3); }
     }
     if (game.practice && !game.outcome) hud.feedback(null);   // a retry clears the result line
+    const canReplay = game.practice && !!game.outcome && !replay && !!flight;
+    if (canReplay !== replayButtonShown) { replayButtonShown = canReplay; hud.replayButton(canReplay); }
     if (tutorial && screen === 'play') {
       const p = game.player;
       tutorial.update({ state: p.state, held: input.held, rotation: p.rotation });
@@ -476,7 +591,7 @@ function frame(now) {
   // the whoosh follows the torso's spin while flying (and stops everywhere else)
   const st = game.player.state;
   audio.spin(running && (st === 'jump' || st === 'air') ? Math.abs(game.player.torso.getAngularVelocity()) : 0);
-  audio.hum(running ? platformHum(game) : 0);
+  audio.hum(running && !replay ? platformHum(game) : 0);
   // portrait: the world is drawn below the HUD band (framing.js)
   const inset = hudEl.offsetTop + hudEl.offsetHeight;
   if (inset !== renderer.insetTop) { renderer.insetTop = inset; frameEl.style.setProperty('--hud-h', inset + 'px'); }
@@ -487,6 +602,7 @@ function frame(now) {
 }
 
 const hudEl = document.getElementById('hud');
+let replayButtonShown = null;
 wearOutfit();
 useLevel(0);
 openStart();
@@ -496,4 +612,7 @@ requestAnimationFrame(t => { last = t; frame(t); });
 window.stickTheLanding = {
   get game() { return game; }, get screen() { return screen; }, renderer, hud, input, progress, settings, audio, playLevel, openSelect, chooseShape,
   get stats() { return stats; }, get tutorial() { return tutorial; }, get slow() { return slow; }, startPractice, startTutorial, chooseOutfit, openPractice, setPracticeToggle,
+  // Phase 7
+  display, setDisplay, get replay() { return replay; }, get recorder() { return recorder; }, get replayQueue() { return replayQueue; }, get flight() { return flight; }, watchReplay, endReplay,
+  get frameWatch() { return frameWatch; },
 };

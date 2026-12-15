@@ -1,6 +1,6 @@
 # Stick the Landing (`/stick-the-landing/`)
 
-A one-button physics game about backflips and front flips, in two worlds of five levels. A ragdoll of 16 rigid
+A one-button physics game about backflips and front flips, in three worlds of five levels. A ragdoll of 16 rigid
 parts and 15 motorised hinges jumps, spins and has to land on its feet inside a green zone. The
 flip is not animated: joint motors pull the body into poses, a torque on the torso starts the spin,
 and tucking or opening up changes how fast it turns. Plain HTML, CSS and ES modules, no build step.
@@ -125,6 +125,217 @@ the press) with about 5 of them Perfect; a required double over about 8, 3–5 o
   pit. Tap-anywhere still flips (the HUD's buttons never do).
 - Landscape and desktop keep the original 11.8 m follow camera exactly.
 
+## Backgrounds, effects, replays and quality (Phase 7)
+
+Everything here is drawing only: the render code reads the game but never writes to it, and the
+simulation is identical with rendering and recording on or off (a test proves it). All art is
+drawn in code: no image or audio files.
+
+### Theme data and how a background is made
+
+Each theme in `js/themes.js` has a `scene` (the full format is documented at the top of that file):
+
+```js
+scene: {                                     // the Yard, shortened
+  seed: 7,                                   // the same scene on every visit
+  sky: { stops: [[0, '#3a78cf'], [0.55, '#86b6e6'], [1, '#ffd9a8']],
+         glow: { x: 0.14, y: 0.2, r: 0.035, color: '#fff3c4', halo: 'rgba(255, 236, 180, 0.35)' },
+         clouds: { count: 6, color: 'rgba(255, 255, 255, 0.85)', y: [0.08, 0.38], speed: 0.25, size: 1.6 }, birds: 3 },
+  light: { dir: -1, tint: '#ffd9a8', grade: ['rgba(255, 220, 160, 0.08)', 'rgba(60, 40, 20, 0.10)'], outline: '#1f2a44' },
+  weather: { kind: 'motes', count: 24, color: 'rgba(255, 250, 220, 0.75)' },
+  layers: [                                  // 4-6, far first; factor 0 = fixed, 1 = moves with the world
+    { kind: 'hills', factor: 0.08, base: 0.2, color: '#b3cbe4', h: [1.6, 3.2], waves: [2, 6] },
+    { kind: 'skyline', factor: 0.16, base: 0.4, color: '#9dbbdc', h: [1.5, 3.6], w: [1.2, 2.4],
+      windows: { color: 'rgba(255, 245, 220, 0.35)', lit: 0.5, dark: 0.5 } },
+    // ... two more layers ...
+    { kind: 'trees', factor: 0.5, base: 0.0, color: '#5a86b2', h: [1.4, 2.4], gap: [1.2, 4], detail: true },  // dropped on Low
+  ],
+  foreground: { kinds: ['grass', 'bush', 'post'], color: '#26402a', factor: 1.35, gap: [5, 10] },
+},
+ground: { fill: '#5d4a3a', top: '#7cc45a', topH: 0.12, texture: 'soil', topTexture: 'grass' },
+```
+
+The pipeline:
+1. `js/backdrop.js` (pure, seeded) turns each layer into primitives (rectangles, polygons, circles,
+   lines) over an 80 m span that tiles seamlessly, plus lists of moving details: blinking windows,
+   beacons, crane hooks, water glints. Layer kinds: hills, ridge, skyline, trees, cranes, masts,
+   sea, tents, domes, terraces. Foreground kinds: grass, bush, post, rock, vent, cone, bollard,
+   rail, pine, drum.
+2. `js/scenery.js` paints them. The sky (its gradient, sun or moon glow) is drawn once into an
+   offscreen canvas per screen size. Each layer is drawn once into a strip wider than the screen;
+   it is redrawn only when the camera leaves the strip, and is otherwise copied 1:1 each frame.
+   Clouds and foreground pieces are small cached sprites. Stars, blinking lights, aircraft, birds,
+   weather and water glints are drawn live, from the theme's seed.
+3. Depth: far layers are drawn smaller and move less (`factor`). A replay's zoom moves near
+   layers more than far ones.
+4. The foreground (`factor` > 1) passes in front of the world at the bottom edge. Each piece fades
+   out as it nears the player, the spawn, the finish zone (with its flag) or a pit opening
+   (`foregroundAlpha` in `backdrop.js`, pure geometry), so it never covers them.
+5. Terrain: each ground and solid kind has a procedural texture tile (`TEXTURES` in `scenery.js`:
+   soil, grass, tar, brick, concrete, metal, wood, rock, snow, regolith, sand, sawdust, fabric),
+   tinted by the theme's light. On High, tops get a highlight and the side away from the light a
+   shade.
+6. The player keeps the outfit's colours, with an outline in the theme's outline colour and, on
+   High, soft shading from the light's side.
+
+To author a layered theme: copy a theme and change its colours and seed. Pick 4-6 layer kinds with
+factors rising from about 0.06 to 0.5, keep the nearest layers' tops below the play area, and mark
+the busiest layers `detail: true` so Low drops them. Then check every level that uses the theme on
+desktop and in portrait. Pits must stay dark and the zone clearly visible.
+
+### Effects
+
+- Trail (High): up to 4 fading copies of the body from recent ticks, stronger the faster the
+  spin.
+- Landing dust: scaled by the impact speed and coloured by the surface landed on. A hard landing
+  also shakes the camera.
+- A Perfect gives a white flash at the feet; a double or more gives a bigger burst.
+- Camera shake is capped at 0.12 m and is off under `prefers-reduced-motion`.
+- Particles are capped: 220 on High, 60 on Low.
+
+### Instant replay
+
+- `js/replay.js` records every body part, crate and platform after each tick into a ring buffer:
+  1200 ticks (20 s), at most 0.74 MB (The Yard, with its crates). Nothing is simulated again: a replay only
+  plays recorded frames, interpolated between ticks.
+- Automatic replays, in the campaign only, after a landing that is:
+  - a double or more (700° and up);
+  - a Perfect with a streak of 3 or more;
+  - on an objective with `replay: true`, or a setpiece with `replay: { from: 'spawn' }` (World 3:
+    see "Glass, interiors and World 3" below).
+- They start 0.6 s after the result shows. They cover take-off to touchdown plus 40 ticks, played
+  at 0.35× (long low-gravity flights at up to 0.5×, so the air part lasts at most 5.5 s). The
+  crouch and the tail play at 0.7×, with a brief hold at the apex.
+- The camera eases from the live view to a closer one (×1.45) that follows the body and keeps the
+  landing surface in view, then eases back.
+- During a replay the game is not stepped, so the next spawn waits. A replay never changes a
+  result, score, life or save.
+- Any key, click or tap skips a replay (the HUD's buttons still work).
+- The start and pause screens have a "Replays: on/off" toggle, for automatic replays.
+- Under reduced motion there are no automatic replays, and a requested replay has no zoom or pan.
+- Practice: no automatic replays. Press V, or "Watch the replay", to replay the last attempt.
+- The tutorial has no replays.
+
+### Quality
+
+High or Low, from the "Quality" button on the start and pause screens:
+- Low drops the weather, the trail, the flyers, the layers marked `detail`, the texture fills, the
+  colour grade and the shading.
+- Low draws at most 1.5 canvas pixels per CSS pixel (High: 2). The framing is the same; only the
+  sharpness differs.
+- If frames on High average over 20 ms for 3 s of play (not counting the first second after a
+  level starts), the game switches to Low once and says so. It does not switch again, even if you
+  choose High afterwards.
+
+## Glass, interiors and World 3 (Phase 8)
+
+World 3 (levels 11-15, `js/world3.js`) takes the flips downtown and indoors: through skylights,
+through windows, and under ceilings.
+
+### The continuous-shot rule
+
+From take-off to landing the player is shown without a cut, a fade to black, a loading pause or a
+scene change, and the simulation never stops. A building's outer wall (the facade) is see-through
+while the objective's zone is inside it, so the room is in view from the spawn on, before the glass
+breaks, and the whole time the player is inside. Replays of these flips are one continuous camera
+move that never looks through or past an opaque wall. Tests check this with the real renderer
+(`tests/music/stick-the-landing-world3.test.mjs`, "the continuous shot").
+
+### Glass
+
+- A pane `{ id, x, y, w, h }` in a level's `glass` list is a planck **sensor**: it has no physical
+  effect at all. A flight through it is identical, tick by tick, to the same flight without it
+  (tested).
+- The first body part or crate to overlap a pane breaks it: the game emits a `glass` event
+  `{ tick, id, x, y, vx, vy, crate }` (where and how fast the body went through). A pane breaks
+  once per spawn.
+- Contacts with glass never count as touching: not for feet-down, not for `torsoHit` (a head
+  through glass is not a crash), not for resting, and they make no impact sound.
+- Glass is never a spawn or a landing surface.
+- **Crates** fall straight through panes and break them (a crate can be knocked through a skylight).
+- Every pane is whole again at every spawn (a retry, a new objective, a restart).
+
+### Interiors and ceilings
+
+- A building is ordinary terrain plus drawing. Its floors, side walls (with openings) and roof are
+  terrain boxes. Roof pieces and the wall above an opening are marked `ceiling: true`: solid, and a
+  head or torso hit on one is a crash.
+- `surfaceY(level, x)` (an open query) skips ceilings, so the ground found inside a room is its
+  floor (or a mezzanine or desk), never its roof. A query from a point, `surfaceY(level, x, y)`, counts
+  a ceiling only when the point is on or above it, so a spawn on a roof stands on the roof.
+- The facade and the room behind it (back wall, lamps, furniture, daylight from a skylight) are
+  drawn in code (`js/buildings.js`). The facade has no body.
+- Every hold that lands in an interior objective's window was checked to clear its ceiling
+  (`tools/solve.mjs` reports the headroom for every hold; the World 3 test checks every other hold
+  of every window).
+
+### The wall fade
+
+The facade's opacity eases between 1 and 0.15 (`FADE_MIN`), about 0.5 s from one to the other:
+- 0.15 while the objective's zone is inside the building (every setpiece), or while the player is
+  inside it;
+- 1 otherwise: an objective outside the building fades it back, even when the player stands on its
+  roof.
+It is drawing only. A replay uses the same rule on its recorded frames, so the wall is already
+see-through on its first frame.
+
+### Shards and the shatter
+
+- A break throws 16 shards (7 on Low). Each shard's position is a function of the break (the pane,
+  the tick, and the body's position and velocity there, read from the recorded frames) and of the
+  game time since. A replay draws exactly the same shards as the live attempt. They fall, land on the
+  surface below and lie there until the next spawn.
+- The shatter is synthesised: a bright crack, a burst of filtered noise and a tinkle tail of small
+  high notes. It is on the game bus, so it is silent while paused or hidden, and it plays again
+  when a replay's play head crosses the break.
+
+### Setpiece replays
+
+An objective with `replay: { from: 'spawn' }` (every World 3 glass objective) replays
+automatically after a landing in its zone:
+- The replay starts up to 90 ticks (1.5 s) before take-off, so the run-up, the break, the room and
+  the landing are all in it.
+- The **path camera** follows the torso's path, averaged over 24 frames either side, at a gentler
+  zoom (×1.12). It eases in from the live view and out to it over 1.1 s: one continuous move, with no
+  cut.
+- The record already holds every pane's state per tick (a bitmask in the frame header). Memory is
+  unchanged by Phase 8: one 1200-tick buffer per level, at most 0.60 MB in World 3 (0.74 MB in
+  World 1).
+
+### Authoring a building
+
+`shell()` in `js/world3.js` builds one building's terrain, glass and drawing from a short
+description, so the pieces always line up:
+
+```js
+...city(
+  roof(-3, 12, 7.5),                        // a plain roof block, top at 7.5 m
+  shell({ id: 'atrium', x: 10, w: 18, floor: 0, roof: 6.2,
+          skylight: [10.5, 13.6],           // an opening in the roof, filled with a pane 'atrium-sky'
+          mezzanine: { x: 10.3, w: 6.7, y: 3.0 },
+          wall: { color: '#d8cfc0', trim: '#9b8f7c', windows: 'atrium' },
+          interior: { kind: 'atrium' } }),
+),
+```
+
+- `left` / `right: [y0, y1]` open a side wall (a window or a door, with a pane `id-left` /
+  `id-right`). `t` is the wall thickness (0.3 m).
+- `wall.windows` is the painted style ('shopfront', 'office', 'atrium', 'night', 'tower');
+  `interior.kind` picks the furniture ('shop', 'office', 'print', 'stair', 'atrium', 'lab', 'suite',
+  'penthouse'). Colours default to the theme's `building` look.
+- An objective that should break panes lists them in `glass: [...]` (the solver checks every
+  landing hold breaks them) and carries `replay: { from: 'spawn' }`.
+- Measure before you place: `node tools/solve.mjs <level id> --shape all` prints each window. Keep
+  drops at 4.5 m or less, and long drops to tuck and pike (see HANDOFF.md, "drop survival").
+
+### World 3 patterns
+
+- **Skylight**: take off 1 m from the roof's edge, `jump: { vx: 2.0, vy: 5.0 }`, a 3.1 m skylight
+  starting 1.5 m past the edge, the floor 4.5 m below the take-off, the zone 2 m past the edge.
+- **Skylight double**: the same with `vx: 2.0, spin: 55` and `minRotation: 700`.
+- **Balcony window**: a 2.2 m balcony level with the room's floor, a floor-to-ceiling opening (4.3 m),
+  the roof 4.6 m up; a front flip with `vx: 2.0`, or a backflip with `vx: 1.2`. Tuck and pike only.
+
 ## Sound
 
 Every sound is made in code with WebAudio (`js/audio.js`): the crouch and take-off, a whoosh that
@@ -148,10 +359,11 @@ the player is moving (louder the faster it goes). There is no music.
 
 ## Campaign
 
-A start screen leads to the level select, which shows one world at a time (World 1 / World 2 tabs,
-or `Q` / `E`), the stars in each world and the total out of 30. Level 1 is always open; each later
-level opens when the one before it has been completed (1 star or more), and World 2 also needs 10
-stars in total over every level ("Needs 10 ★ in total" on a locked level). Keyboard (arrow keys,
+A start screen leads to the level select, which shows one world at a time (World 1 / World 2 /
+World 3 tabs, or `Q` / `E`), the stars in each world and the total out of 45. Level 1 is always open; each later
+level opens when the one before it has been completed (1 star or more). World 2 also needs 10
+stars in total over every level ("Needs 10 ★ in total" on a locked level), and World 3 needs level
+10 completed and 20 stars. Keyboard (arrow keys,
 Enter, Esc to go back), mouse and touch all work, on desktop and on a phone in either orientation.
 
 | # | Level (theme) | Objectives |
@@ -166,6 +378,11 @@ Enter, Esc to go back), mouse and touch all work, on desktop and on a phone in e
 | 8 | Moon Base (half gravity) | a soft single · a double · **a front double** · **a triple** required |
 | 9 | Big Top | **pike only** on flat ground · **layout only** off a 2 m stand · **pike only** double from a bed · **layout only** on flat ground |
 | 10 | The Summit (0.8 gravity) | a bed single · onto a moving ferry · **pike only** double off a 3 m peak · a double from a bed |
+| 11 | Glass Street (World 3, downtown) | rooftop warm-up · a front flip · **through a shop window** off a balcony · off the shop's roof (2.5 m) |
+| 12 | Office Block | inside an open-plan office · up onto a desk under the ceiling · **a skylight flip** into the print room (4.5 m) · **a backflip through a fire door** |
+| 13 | The Atrium | a tower top · **through the atrium's skylight onto its mezzanine** · a lobby front flip · onto the reception desk |
+| 14 | Night Shift | a night roof · a double down to the next roof · **a skylight flip** into the server room · **a backflip through a window** |
+| 15 | Penthouse (dusk) | a sky deck front flip · **through a glass balcony door** · a double down onto a tower · **the penthouse skylight as a double** |
 
 Gaps in the ground are pits: falling below the level's `killY` is a fail (limp, −1 life, the
 objective resets, and moving platforms go back to their start). An objective with `minRotation` only counts a landing with that much rotation
@@ -194,6 +411,11 @@ They were derived from `tools/solve.mjs`, which plays every hold length from a f
 | Moon Base | 11,800 | 16,000 | 18,328 |
 | Big Top | 8,500 | 10,300 | 12,135 |
 | The Summit | 9,000 | 12,800 | 14,834 |
+| Glass Street | 5,600 | 6,900 | 8,298 |
+| Office Block | 5,700 | 7,100 | 8,432 |
+| The Atrium | 5,600 | 7,000 | 8,336 |
+| Night Shift | 7,200 | 8,900 | 10,418 |
+| Penthouse | 8,600 | 10,500 | 12,270 |
 
 World 2 uses the same rule, with the objective's allowed shape where it is restricted and, for an
 objective on a moving platform, the window at its best press tick. On the Moon Base the best
@@ -223,6 +445,9 @@ Other keys (each sanitized on load; anything missing or malformed falls back to 
 - `stick-the-landing.stats` (Phase 6): `{ version: 1, campaign: {...}, practice: {...} }`, each with
   `flips, landings: { perfect, good, sloppy }, missed, wipeouts, pits, bestRotation, bestStreak,
   levels, time`. A corrupt key loads as zeros.
+- `stick-the-landing.display` (Phase 7): `{ quality: 'high' | 'low', autoReplay, autoLowDone }`.
+  These display settings have their own key rather than joining `.settings`, so the settings
+  format (and the tests that pin it) are unchanged.
 
 ## Code
 
@@ -236,9 +461,11 @@ Other keys (each sanitized on load; anything missing or malformed falls back to 
 | `js/physics.js` | planck world (per-level gravity), terrain boxes and convex polygons, crates, moving platforms (kinematic, moved by velocity), contact counting per body part, impact speeds for the sound, the fixed step |
 | `js/levels.js` | World 1's five levels as data (format documented at the top of the file), `surfaceY`, `starsFor`, `trampolineAt`, `allowedShapes` |
 | `js/world2.js`, `js/worlds.js` | World 2's five levels (same format plus trampolines, platforms, gravity, `shapes`); the two worlds, their star gates and `CAMPAIGN` (every level in order) |
-| `js/themes.js` | per-level colours, sky and parallax background |
+| `js/themes.js` | per-level colours and each theme's layered scene (format at the top of the file) |
+| `js/backdrop.js`, `js/scenery.js` | Phase 7: seeded scene generation and the foreground fade (pure); painting the sky, layers, weather, foreground and terrain textures with cached canvases |
+| `js/effects.js`, `js/replay.js` | Phase 7: dust, flashes, bursts and the capped shake; the replay recorder (ring buffer), playback, cinematic camera and trigger rules |
 | `js/game.js` | rules: builds the world from terrain and bounds, objectives, score, lives, pits (`killY`), outcomes, resets |
-| `js/render.js` | canvas drawing, interpolation between physics states, follow camera, debug colliders |
+| `js/render.js` | canvas drawing, interpolation between physics states, follow camera, replay frames, quality, debug colliders |
 | `js/hud.js`, `js/input.js`, `js/save.js`, `js/main.js` | HUD, trick cue and screens, one-button input, per-level progress and migration, the loop, screen flow and sound hooks |
 | `js/audio.js`, `js/settings.js` | the WebAudio synthesiser (a silent no-op without WebAudio), the sound settings |
 | `js/practice.js`, `js/tutorial.js`, `js/outfits.js`, `js/stats.js`, `js/framing.js` | Phase 6, all pure: the fixed-step clock (slow motion) and practice's result line; the tutorial's steps and explanations; the outfit palettes and unlocks; the stats counting and storage; the portrait frame |
@@ -260,8 +487,9 @@ on flat ground with the default jump, or if any backflip window moves by more th
 
 ## Adding a level
 
-1. Add an entry to `LEVELS` in `js/levels.js` or `WORLD2` in `js/world2.js` (the formats are
-   documented at the top of each file). Pick a theme from `js/themes.js` or add one. Give it a new
+1. Add an entry to `LEVELS` in `js/levels.js`, `WORLD2` in `js/world2.js` or `WORLD3` in
+   `js/world3.js` (the formats are documented at the top of each file; buildings and glass: see
+   "Authoring a building"). Pick a theme from `js/themes.js` or add one. Give it a new
    `id`: saves are keyed by it. A new world is an entry in `WORLDS` (`js/worlds.js`) with its star
    gate.
 2. Place spawns on surfaces and zones where the jump lands. Start from the measured reach: on
@@ -285,7 +513,9 @@ on flat ground with the default jump, or if any backflip window moves by more th
 4. Set `stars` from the solver as described above, then run the tests: they check the level data,
    the window targets, and that the thresholds match (World 2: `W2_WINDOWS`, `W2_PRESSES` and
    `W2_STARS` in `tests/music/stick-the-landing-world2.test.mjs`).
-5. Regenerate the offline file list if you added files: `node tools/offline/build-manifest.mjs`.
+5. Regenerate the practice window data: `node stick-the-landing/tools/solve.mjs --windows` (about
+   30 minutes for all 15 levels). Add any new level file to `WINDOW_SOURCES` in `tools/solve.mjs`.
+6. Regenerate the offline file list if you added files: `node tools/offline/build-manifest.mjs`.
 
 ## Adding a trick
 
@@ -335,4 +565,31 @@ the base score, practice (no lives, no score, retry, no progress writes), slow m
 identical ticks through the clock, the game's hold count matching the solver's, the feedback line,
 the generated window data (source hash, coverage, re-solved samples), the tutorial's steps and a
 tutorial game, outfit unlocks and sanitizing, stats counting, isolation, reset and corrupt keys, and
-the portrait frame on all 46 objectives.
+the portrait frame on all 46 World 1-2 objectives.
+
+`node --test tests/music/stick-the-landing-visuals.test.mjs` covers Phase 7 without a DOM:
+- every theme's scene: layer count, order and kinds, capped weather, textures;
+- seeded generation: the same scene every time and a different one per theme;
+- the foreground fade geometry;
+- the replay buffer cap and ring order;
+- frame-for-frame playback: every frame in order, exactly the recorded state;
+- segments that never cross a respawn;
+- the simulation identical with rendering, effects, recording and replays on or off, on three
+  levels;
+- the simulation never importing render code;
+- the replay trigger rules;
+- the display settings' sanitizing;
+- the auto-Low watch;
+- the particle and shake caps.
+
+`node --test tests/music/stick-the-landing-world3.test.mjs` covers Phase 8 without a DOM:
+- glass as a sensor (flights through panes identical tick by tick to flights without them), crates
+  through glass, contact classification at the physics level, a head through glass not crashing;
+- panes resetting on every spawn, retry and restart;
+- `surfaceY` and ceilings, a ceiling crash, and headroom and broken panes on every other hold of
+  every World 3 window;
+- the World 3 data, the 20-star and level-10 gate, the window targets and the star thresholds;
+- the replay segment from the run-up with the pane bits, its memory, deterministic shards;
+- the continuous shot, live and in the replay, through the real renderer on a stub canvas;
+- the wall fade rule, the shatter sound, portrait framing (World 3 fits with its ceilings; Worlds
+  1-2 hash-identical to Phase 7), and the World 1-2 `windows.js` entries hash-identical to Phase 7.

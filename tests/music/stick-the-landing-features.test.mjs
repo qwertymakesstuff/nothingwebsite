@@ -457,7 +457,8 @@ test('portrait: every objective frames its spawn and zone (moving zones over the
   const aspects = [390 / (844 - 130), 360 / (640 - 120), 430 / (932 - 130), 9 / 21];
   let objectives = 0;
   const widened = new Set();
-  for (const l of CAMPAIGN) l.objectives.forEach((o, i) => {
+  // Worlds 1-2 (World 3's interiors: stick-the-landing-world3.test.mjs)
+  for (const l of CAMPAIGN.slice(0, 10)) l.objectives.forEach((o, i) => {
     objectives++;
     for (const aspect of aspects) {
       const f = portraitFrame(l, o, aspect);

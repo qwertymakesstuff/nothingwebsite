@@ -18,8 +18,22 @@ export function createWorld(gravity = 1) {
   // speed = the two bodies' relative speed (m/s). Read-only bookkeeping for the sound; the game
   // empties it every tick. It never changes the simulation.
   const impacts = [];
+  // glass: panes broken this tick, { pane, body } in the order they broke (Phase 8; game.js
+  // drains it every tick). A pane is a sensor: it breaks on the first overlap with a body part or
+  // a crate and never pushes back, so contacts with it are left out of everything below.
+  const glass = [];
   const isPart = f => f.getBody().getUserData()?.kind === 'part';
   const isCrate = f => f.getBody().getUserData()?.kind === 'crate';
+  const isGlass = f => f.isSensor() && f.getBody().getUserData()?.kind === 'glass';
+  const shatter = c => {
+    const a = c.getFixtureA(), b = c.getFixtureB();
+    const pane = isGlass(a) ? a : isGlass(b) ? b : null;
+    if (!pane || !c.isTouching()) return;
+    const other = pane === a ? b : a, u = pane.getBody().getUserData();
+    if (u.broken || !(isPart(other) || isCrate(other))) return;
+    u.broken = true;
+    glass.push({ pane: u.def, body: other.getBody() });
+  };
   const impact = c => {
     if (!c.isTouching()) return;
     const a = c.getFixtureA(), b = c.getFixtureB();
@@ -34,9 +48,11 @@ export function createWorld(gravity = 1) {
     if (isPart(a) && !isPart(b)) { const n = a.getBody().getUserData().part; touching[n] = Math.max(0, (touching[n] || 0) + d); }
     if (isPart(b) && !isPart(a)) { const n = b.getBody().getUserData().part; touching[n] = Math.max(0, (touching[n] || 0) + d); }
   };
-  world.on('begin-contact', c => { count(c, 1); impact(c); });
-  world.on('end-contact', c => count(c, -1));
-  return { world, touching, impacts };
+  // sensor contacts (glass) never count as touching and never make an impact sound
+  const sensor = c => c.getFixtureA().isSensor() || c.getFixtureB().isSensor();
+  world.on('begin-contact', c => { if (sensor(c)) { shatter(c); return; } count(c, 1); impact(c); });
+  world.on('end-contact', c => { if (!sensor(c)) count(c, -1); });
+  return { world, touching, impacts, glass };
 }
 
 // One piece of level terrain: a box { x, y, w, h } (x, y = bottom-left corner) or a convex
@@ -63,6 +79,19 @@ export function addWall(world, x1, y1, x2, y2) {
   body.setUserData({ kind: 'wall' });
   return body;
 }
+
+// ── Glass (Phase 8) ───────────────────────────────────────────────────────────
+// A pane { id, x, y, w, h } (x, y = bottom-left; a skylight is wide and thin, a window tall and
+// thin) is a static sensor: no collision response, so a body passes through it exactly as if it
+// were not there. createWorld's listener marks it broken at the first overlap with a body part or
+// a crate (crates pass through too). resetGlass makes it whole again (every spawn).
+export function addGlass(world, g) {
+  const body = world.createBody({ type: 'static', position: new Vec2(g.x + g.w / 2, g.y + g.h / 2) });
+  body.createFixture(new Box(g.w / 2, g.h / 2), { isSensor: true });
+  body.setUserData({ kind: 'glass', def: g, broken: false });
+  return body;
+}
+export function resetGlass(body) { body.getUserData().broken = false; }
 
 export function addCrate(world, c) {
   const body = world.createBody({ type: 'dynamic', position: new Vec2(c.x, c.y + c.size / 2), angle: 0 });

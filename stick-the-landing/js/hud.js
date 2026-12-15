@@ -263,6 +263,22 @@ export class Hud {
     this.el.feedbackLine.hidden = !f.line;
   }
 
+  // Phase 7: the replay badge, a short notice, and the practice Replay button
+  replayBadge(on) { $('replay-badge').hidden = !on; }
+  notice(text, seconds = 5) {
+    const n = $('notice');
+    n.textContent = text;
+    n.hidden = !text;
+    clearTimeout(this.noticeTimer);
+    if (text) this.noticeTimer = setTimeout(() => { n.hidden = true; }, seconds * 1000);
+  }
+  replayButton(on) { $('btn-replay').hidden = !on; }
+  // the Quality and Replays buttons on the start and pause screens
+  syncDisplay(d) {
+    for (const b of document.querySelectorAll('.quality-toggle')) { b.textContent = `Quality: ${d.quality === 'low' ? 'Low' : 'High'}`; b.setAttribute('aria-pressed', String(d.quality === 'high')); }
+    for (const b of document.querySelectorAll('.replay-toggle')) { b.textContent = `Replays: ${d.autoReplay ? 'on' : 'off'}`; b.setAttribute('aria-pressed', String(d.autoReplay)); }
+  }
+
   setSlow(on) {
     this.el.slow.setAttribute('aria-pressed', String(on));
     this.el.slow.classList.toggle('on', on);

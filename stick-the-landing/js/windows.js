@@ -6,7 +6,7 @@
 // null = the zone rides on a moving platform (timed: outcome only).
 export const WINDOWS_WAIT = 30;
 export const WINDOWS_WAITS = [15,30,45,60,75,90,120,150,180];
-export const WINDOWS_SOURCE = '6109c0e7';
+export const WINDOWS_SOURCE = 'ee8a2a52';
 export const WINDOWS = {
   yard: [
     {"tuck":{"perfect":[[64,67]],"lands":[[60,69]],"canPerfect":[[62,69]],"canLand":[[57,71]]},"pike":{"perfect":[[61,63]],"lands":[[57,65]],"canPerfect":[[58,66]],"canLand":[[54,67]]},"layout":{"perfect":[[73,79]],"lands":[[56,83]],"canPerfect":[[61,86]],"canLand":[[43,92]]}},
@@ -73,5 +73,35 @@ export const WINDOWS = {
     null,
     {"pike":{"perfect":[],"lands":[[92,97]],"canPerfect":[[90,100]],"canLand":[[87,102]]}},
     {"tuck":{"perfect":[],"lands":[[88,91]],"canPerfect":[[85,96]],"canLand":[[83,98]]},"pike":{"perfect":[],"lands":[[90,95]],"canPerfect":[[88,99]],"canLand":[[85,101]]},"layout":{"perfect":[],"lands":[],"canPerfect":[],"canLand":[[150,160]]}},
+  ],
+  glassstreet: [
+    {"tuck":{"perfect":[[64,67]],"lands":[[60,69]],"canPerfect":[[62,69]],"canLand":[[57,71]]},"pike":{"perfect":[[61,63]],"lands":[[57,65]],"canPerfect":[[58,66]],"canLand":[[54,67]]},"layout":{"perfect":[[73,79]],"lands":[[56,83]],"canPerfect":[[61,86]],"canLand":[[43,92]]}},
+    {"tuck":{"perfect":[[60,61]],"lands":[[55,63]],"canPerfect":[[56,66]],"canLand":[[51,67]]},"pike":{"perfect":[[54,57]],"lands":[[49,58]],"canPerfect":[[51,61]],"canLand":[[45,62]]},"layout":{"perfect":[[58,69],[91,91]],"lands":[[32,33],[36,77],[85,91]],"canPerfect":[[44,95]],"canLand":[[24,95]]}},
+    {"tuck":{"perfect":[[60,61]],"lands":[[55,63]],"canPerfect":[[56,66]],"canLand":[[51,67]]},"pike":{"perfect":[[54,57]],"lands":[[49,58]],"canPerfect":[[51,61]],"canLand":[[45,62]]}},
+    {"tuck":{"perfect":[[56,57]],"lands":[[52,59]],"canPerfect":[[52,61]],"canLand":[[48,63]]},"pike":{"perfect":[[51,54]],"lands":[[48,56]],"canPerfect":[[49,57]],"canLand":[[45,59]]},"layout":{"perfect":[],"lands":[[1,29]],"canPerfect":[[1,32]],"canLand":[[1,41]]}},
+  ],
+  offices: [
+    {"tuck":{"perfect":[[64,67]],"lands":[[60,69]],"canPerfect":[[62,69]],"canLand":[[57,71]]},"pike":{"perfect":[[61,63]],"lands":[[57,65]],"canPerfect":[[58,66]],"canLand":[[54,67]]},"layout":{"perfect":[[73,79]],"lands":[[56,83]],"canPerfect":[[61,86]],"canLand":[[43,92]]}},
+    {"tuck":{"perfect":[[72,73]],"lands":[[67,74]],"canPerfect":[[68,76]],"canLand":[[63,78]]},"pike":{"perfect":[[68,69]],"lands":[[64,71]],"canPerfect":[[64,72]],"canLand":[[60,73]]},"layout":{"perfect":[],"lands":[[78,81]],"canPerfect":[],"canLand":[[72,83]]}},
+    {"tuck":{"perfect":[[53,55]],"lands":[[49,57]],"canPerfect":[[39,46],[48,58],[65,69]],"canLand":[[38,60],[65,72]]},"pike":{"perfect":[[49,51]],"lands":[[46,53]],"canPerfect":[[36,42],[44,54],[61,65]],"canLand":[[34,56],[61,67]]}},
+    {"tuck":{"perfect":[[64,67]],"lands":[[60,69]],"canPerfect":[[62,69]],"canLand":[[57,71]]},"pike":{"perfect":[[61,63]],"lands":[[57,65]],"canPerfect":[[58,66]],"canLand":[[54,67]]}},
+  ],
+  atrium: [
+    {"tuck":{"perfect":[[64,67]],"lands":[[60,69]],"canPerfect":[[62,69]],"canLand":[[57,71]]},"pike":{"perfect":[[61,63]],"lands":[[57,65]],"canPerfect":[[58,66]],"canLand":[[54,67]]},"layout":{"perfect":[[73,79]],"lands":[[56,83]],"canPerfect":[[61,86]],"canLand":[[43,92]]}},
+    {"tuck":{"perfect":[[53,55]],"lands":[[49,57]],"canPerfect":[[39,46],[48,58],[65,69]],"canLand":[[38,60],[65,72]]},"pike":{"perfect":[[49,51]],"lands":[[46,53]],"canPerfect":[[36,42],[44,54],[61,65]],"canLand":[[34,56],[61,67]]}},
+    {"tuck":{"perfect":[[60,61]],"lands":[[55,63]],"canPerfect":[[56,66]],"canLand":[[51,67]]},"pike":{"perfect":[[54,57]],"lands":[[49,58]],"canPerfect":[[51,61]],"canLand":[[45,62]]},"layout":{"perfect":[[58,69],[91,91]],"lands":[[32,33],[36,77],[85,91]],"canPerfect":[[44,95]],"canLand":[[24,95]]}},
+    {"tuck":{"perfect":[[71,71]],"lands":[[67,73]],"canPerfect":[[67,75]],"canLand":[[62,76]]},"pike":{"perfect":[[68,69]],"lands":[[64,70]],"canPerfect":[[63,72]],"canLand":[[59,72]]},"layout":{"perfect":[],"lands":[[77,80]],"canPerfect":[],"canLand":[[72,83]]}},
+  ],
+  nightshift: [
+    {"tuck":{"perfect":[[64,67]],"lands":[[60,69]],"canPerfect":[[62,69]],"canLand":[[57,71]]},"pike":{"perfect":[[61,63]],"lands":[[57,65]],"canPerfect":[[58,66]],"canLand":[[54,67]]},"layout":{"perfect":[[73,79]],"lands":[[56,83]],"canPerfect":[[61,86]],"canLand":[[43,92]]}},
+    {"tuck":{"perfect":[[89,90]],"lands":[[86,91]],"canPerfect":[[86,93]],"canLand":[[83,94]]},"pike":{"perfect":[[94,96]],"lands":[[91,98]],"canPerfect":[[91,99]],"canLand":[[89,101]]}},
+    {"tuck":{"perfect":[[53,55]],"lands":[[49,57]],"canPerfect":[[39,46],[48,58],[65,69]],"canLand":[[38,60],[65,72]]},"pike":{"perfect":[[49,51]],"lands":[[46,53]],"canPerfect":[[36,42],[44,54],[61,65]],"canLand":[[34,56],[61,67]]}},
+    {"tuck":{"perfect":[[64,67]],"lands":[[60,69]],"canPerfect":[[62,69]],"canLand":[[57,71]]},"pike":{"perfect":[[61,63]],"lands":[[57,65]],"canPerfect":[[58,66]],"canLand":[[54,67]]}},
+  ],
+  penthouse: [
+    {"tuck":{"perfect":[[60,61]],"lands":[[55,63]],"canPerfect":[[56,66]],"canLand":[[51,67]]},"pike":{"perfect":[[54,57]],"lands":[[49,58]],"canPerfect":[[51,61]],"canLand":[[45,62]]},"layout":{"perfect":[[58,69],[91,91]],"lands":[[32,33],[36,77],[85,91]],"canPerfect":[[44,95]],"canLand":[[24,95]]}},
+    {"tuck":{"perfect":[[60,61]],"lands":[[55,63]],"canPerfect":[[56,66]],"canLand":[[51,67]]},"pike":{"perfect":[[54,57]],"lands":[[49,58]],"canPerfect":[[51,61]],"canLand":[[45,62]]}},
+    {"tuck":{"perfect":[[88,90]],"lands":[[85,91]],"canPerfect":[[86,92]],"canLand":[[84,94]]},"pike":{"perfect":[[94,96]],"lands":[[91,98]],"canPerfect":[[91,98]],"canLand":[[89,100]]}},
+    {"tuck":{"perfect":[[106,106]],"lands":[[103,108]],"canPerfect":[[93,94],[97,99],[102,111]],"canLand":[[93,95],[97,112]]},"pike":{"perfect":[[110,111]],"lands":[[105,111]],"canPerfect":[[105,113]],"canLand":[[102,113]]}},
   ],
 };

@@ -1,13 +1,446 @@
-# Stick the Landing: handoff (after Phase 6: tutorial, practice, bonuses, outfits, stats, portrait)
+# Stick the Landing: handoff (after Phase 8: glass, building interiors, the skylight flip, World 3)
 
-Phases 1-3 (the ragdoll, the five-level campaign, stars, the v2 save, fair timing, the front
-flip, sound) are committed and live on `main` (3c02734). Phase 4 (pike and layout, five lives) is
-committed as 6921846 on `claude/stick-the-landing-phase4`. Phase 5 (World 2) is committed as
-bd2862e on `claude/stick-the-landing-phase5` and pushed. **Phase 6**, the last planned phase, is
-uncommitted on `claude/stick-the-landing-phase6` (made from bd2862e). Physics, flips, shapes,
-levels, star thresholds and timing are unchanged.
+Phases 1-6 are live on `main` (37cba38). Phase 7 is committed as 82f8532 on
+`claude/stick-the-landing-phase7` (pushed, not merged). **Phase 8** is uncommitted on
+`claude/stick-the-landing-phase8` (made from 82f8532), as the brief requires: nothing committed,
+pushed or merged, no PR, no zips, no deploy.
 
-## Phase 6 summary
+## Phase 8 summary
+
+### Acceptance criteria
+| # | Criterion | Result |
+| --- | --- | --- |
+| 1 | Glass: a sensor with no force; breaks on first overlap with a `glass` event; never touching / torsoHit / feet / rest; a head through glass is no crash; never a spawn or landing; reset every spawn; crates pass through and break it | **pass** (tests: identical flights tick by tick on 5 flights, a crate's fall identical, physics-level classification, 8 setpieces with no fail; browser: pane whole after a fail) |
+| 2 | Interiors: facade drawn only, floors and ceilings are terrain, interior drawn in code; ceiling hits crash; `surfaceY` ignores ceilings; headroom on every hold of every window | **pass** (tests; headroom on every other hold of every World 3 window: 0.3 m or more on every Good-or-better hold of every main window; least 0.01 m (bounding box, no contact) on one outlying pike hold, see known issues) |
+| 3 | Wall fade 1 → 0.15, held while the player or the zone is inside, back to 1 for outside objectives; drawing only | **pass** (tests on the rule and through the renderer; browser strips) |
+| 4 | Setpieces: a glass objective in every World 3 level, 2+ roof → skylight → floor flips, 1+ side-window entry; drops survive with the unchanged assist | **pass**: 4 skylight flips (one a double), 4 window entries; drops measured first (below), the assist untouched |
+| 5 | World 3: levels 11-15, downtown / interior themes in the Phase 7 scene format, 4-7 objectives (4 each), the window targets, `replay: { from: 'spawn' }` on setpieces, gate level 10 + 20 stars, derived stars, a third tab, x / 45 | **pass** |
+| 6 | Deterministic shards from the `glass` event, identical in replays; a synthesised shatter with a tinkle tail, on the game bus | **pass** (tests; browser strips; the sound itself was not heard: TESTING §19) |
+| 7 | Replay: pane state per tick, the longer setpiece segment, memory reported, a path camera in one continuous move with the wall kept faded | **pass** |
+| 8 | Framing: landscape unchanged; portrait extended to ceilings and skylights; existing objectives frame exactly as before | **pass** (World 1-2 frames hash-identical to Phase 7) |
+| 9 | Windows data: new level file in `WINDOW_SOURCES`, `js/windows.js` regenerated once at the end, World 1-2 entries identical | **pass** (regenerated once, 1,479 s; the 10 World 1-2 level entries are identical to 82f8532, compared entry by entry and by the pinned hash `f7b07bca`) |
+
+"Pass" means it was run: Node tests, the solver, or scripted play in headless Chromium. None of
+it was checked on a real phone or by hand (TESTING §19 lists what to check).
+
+### Glass and contact rules (`js/physics.js`, `js/game.js`)
+- A pane is a static **sensor** box (`addGlass`), with userData `{kind: 'glass', def, broken}`.
+  - A sensor exerts no force.
+  - The contact listeners skip sensors when counting `touching`, impacts, torso/head hits, feet
+    and rest.
+  - So glass can never be a crash, a landing, a foot contact or a rest. A head through a pane is
+    not a crash.
+- On its first overlap with any dynamic body (a player part or a crate), the pane is marked broken
+  and queued. `Game.step` then emits `{type: 'glass', id, x, y, vx, vy, crate, tick}` once per
+  pane.
+- Crates pass through panes and break them, and never bounce off. This is documented in
+  `world3.js` and tested, though no World 3 level has a crate near glass.
+- Panes are never a spawn or landing surface. `surfaceY` and the spawn helpers read terrain only;
+  a test checks every World 3 spawn and zone against terrain.
+- `spawn()` resets every pane (`resetGlass`) and the shards. This covers every new objective,
+  retry, fail and restart, and was checked in the browser after a crash.
+- **Proof of no force:** each of the 5 glass flights is identical tick by tick with and without
+  its panes (every part position and velocity), and so is a crate's fall.
+
+### Building format (`js/world3.js`)
+- A level may have `buildings: [{id, x, w, floor, roof, wall, interior, skylight?, left?, right?, mezzanine?}]`.
+  `shell()` turns each one into:
+  - a floor slab (terrain);
+  - side walls with an optional opening (the piece above an opening is `ceiling: true`), each
+    opening with a pane `${id}-left` or `${id}-right`;
+  - a roof (`kind: 'roof', ceiling: true`), split around the skylight, with the pane `${id}-sky`;
+  - an optional mezzanine floor.
+- Floors and ceilings are terrain, so they collide.
+  - A head or torso on a ceiling is a crash, as on any terrain.
+  - `surfaceY(level, x)` (an open query) skips ceilings. A query from a point counts a ceiling
+    only when the point is on or above it, so a spawn on a roof still finds the roof.
+- The facade, the interior (back wall, props, lamps, the light from the skylight) and the panes are
+  drawn in code in `js/buildings.js`. Nothing about them is physical.
+- Themes gain a `building` look: `{facade, trim, pane, lit, back, floor, light, prop, propEdge, glass, glassEdge}`.
+- Objectives through glass carry `glass: [paneId]` and `replay: { from: 'spawn' }`.
+
+### Wall-fade rule (`js/buildings.js`, `js/render.js`)
+- Each facade's target opacity is `FADE_MIN = 0.15` while the objective's zone is inside the
+  building, or the torso is (with 0.1 m of padding). Otherwise it is 1.
+- The opacity eases towards that target (time constant 0.16 s, about 0.5 s from 1 to 0.15).
+- Every setpiece's zone is inside, so the wall starts fading at the spawn. The room is visible
+  for the whole run-up and stays see-through through the landing. In a replay it is 0.15 on
+  every frame.
+- For objectives outside a building, the facade fades back to 1 (tested).
+- It is display only.
+
+### Drop survival (measured before the levels were built; the assist is unchanged)
+Every press time was tried for each shape off a flat drop of the given height, with the stock
+jump and the assist as shipped:
+
+| Drop | tuck lands | pike lands | layout |
+| --- | --- | --- | --- |
+| 2.5 m | 92 % | - | lands (no Perfect) at 3 m |
+| 3-5 m | 92-100 % | 100 % | nothing from 4 m |
+| 5.5 m | 85 % | | |
+| 6 m | edges of the window fail | | |
+
+All World 3 drops into rooms are 4.5 m or less, and tuck or pike only, so no layout through
+glass. In a 4.5 m skylight drop, a short pike release could land with almost no hold. Lowering
+the skylight jump's `vy` to 5.0 removed this and gave the windows below.
+
+### World 3 (levels 11-15)
+Unlock: level 10 finished and 20 ★ in total. 45 ★ in all, shown as a third tab. Stars are
+derived as for Worlds 1-2 and re-derived on the final code; they match. Windows are from the
+final `js/windows.js`: `canLand` / `canPerfect` are the widest runs at some press time. Each
+level has 4 objectives.
+
+| Level (theme) | ★★ / ★★★ / best | Objectives: tuck land / Perfect, pike land / Perfect (ticks) |
+| --- | --- | --- |
+| 11 Glass Street (downtown) | 5,600 / 6,900 / 8,298 | Rooftop warm-up 15/8, 14/9 · Front flip 17/11, 18/11 · **Shop window** (side window off a balcony, front flip) 17/11, 18/11 · Off the shop 16/10, 15/9 |
+| 12 Office Block (offices) | 5,700 / 7,100 / 8,432 | Open plan 15/8, 14/9 · Up on the desk 16/9, 14/9 · **Skylight** (roof → skylight → floor) 23/11, 23/11 · **Fire door** (side window, backflip) 15/8, 14/9 |
+| 13 The Atrium (atrium) | 5,600 / 7,000 / 8,336 | Tower top 15/8, 14/9 · **Into the atrium** (skylight → mezzanine) 23/11, 23/11 · Lobby front flip 17/11, 18/11 · Reception desk 15/9, 14/10 |
+| 14 Night Shift (nightshift) | 7,200 / 8,900 / 10,418 | Night roof 15/8, 14/9 · Double down (double) 12/8, 13/9 · **Night skylight** 23/11, 23/11 · **Late window** (side window, backflip) 15/8, 14/9 |
+| 15 Penthouse (penthouse) | 8,600 / 10,500 / 12,270 | Sky deck 17/11, 18/11 · **Glass balcony** (side window, front flip) 17/11, 18/11 · Roof double 11/7, 12/8 · **Penthouse double** (skylight as a double) 16/10, 12/9 |
+
+- **Setpieces:**
+  - 4 skylight flips (Office Block, The Atrium, Night Shift, and the Penthouse double);
+  - 4 side-window entries (Glass Street, Fire door, Late window, Glass balcony).
+- **Targets:**
+  - singles: tuck 12 / 5 and pike 10 / 4;
+  - doubles: 8 / 3;
+  - the window at every press time is at least 7 ticks for singles and 6 for doubles, in line
+    with World 1-2, whose ordinary objectives have 6-10 ticks.
+
+  All are met (test).
+- **Layout** was optional on the warm-ups and is not pinned. It is excluded on glass objectives.
+- **Scripted play** (headless Chromium, through the real loop, with the hold in the middle of each
+  tuck window): all 20 objectives Perfect, every glass objective broke its pane, no lives lost,
+  and no errors.
+
+### Replays and the path camera (`js/replay.js`, `js/main.js`)
+- **Recording:** the recorder stores a glass bit-mask per tick (head slot 4). Breaks in a replay
+  are re-derived from mask gains, with position and speed from the recorded torso
+  (`breakFromRecord`). The shards are `shardsAt` (seeded, analytic), so they are identical live
+  and in replay.
+- **Segment:** setpieces replay from up to `SPAWN_PRE = 90` ticks before take-off. In practice
+  that is from the spawn: segments of 185-220 ticks starting at tick 1-2.
+- **Memory:** 0.56-0.60 MB per World 3 replay buffer. The largest in the game is still The Yard,
+  at 0.74 MB.
+- **Path camera:**
+  - It follows a smoothed track of the lower torso (±24 frames) at zoom 1.12, keeping the floor
+    and the head in view.
+  - It eases in from and out to the live view over 1.1 s.
+  - The ease-out uses a constant tail rate, a fix that also smooths Phase 7 replays (they had a
+    1.5 m jump when the playback speed changed).
+- **Continuous-shot verification:**
+  - **Test** (the real `Renderer` with a stub canvas, the replay started as in `main.js`):
+    - live, the camera moves under 0.25 m per tick from take-off to landing + 30 ticks;
+    - the facade is at 0.16 or less from 20 ticks before the break to landing + 30;
+    - in the replay, every frame moves under 0.25 m, zoom changes under 0.02 per frame, and the
+      facade is at 0.15.
+  - **Browser** (all 8 setpieces, 1280×720, final code):
+    - largest camera move per frame: 0.06-0.16 m live, 0.06-0.26 m in replay (the 0.26 m is on
+      a 33 ms frame, following a fall at about 8 m/s);
+    - the facade at 0.15 on every replay frame;
+    - every setpiece Perfect, no errors;
+    - strips in `/tmp/claude-0/s/115416511889/scratchpad/p8/shots/` (`s<level>-<obj>-*.png`).
+
+  No cut, fade or pause occurs: the simulation runs throughout.
+- **Sound:** `shatter` (a crack, a burst and an 8-note tinkle tail) is on the game bus, so it is
+  silent while paused or hidden (tested). It plays on live breaks and on each replayed break.
+  It has not been heard on a device.
+
+### Framing
+- Landscape is unchanged.
+- In portrait, an objective whose zone is inside a building extends its box up to the roof, so
+  the ceiling or skylight is in frame.
+- World 1-2 portrait frames hash identically to Phase 7 (`087577e6`, over five aspects).
+- iPhone 13 emulation: every sampled World 3 objective fits, with the run-up, skylight and zone
+  in one frame.
+
+### `windows.js` regeneration and the identity check
+- `js/world3.js` was added to `WINDOW_SOURCES`, and `node tools/solve.mjs --windows` was run once,
+  after the last simulation edit (1,479 s). The new source hash is `ee8a2a52`.
+- The 10 World 1-2 entries were compared entry by entry against
+  `git show 82f8532:stick-the-landing/js/windows.js`: all identical. A test pins them by hash
+  (`f7b07bca`).
+- The diff is the header hash plus 5 new entries.
+
+### Performance (headless Chromium, no GPU, software raster)
+
+| Case | Live | Setpiece replay |
+| --- | --- | --- |
+| Desktop 1280×720, High | 59.5-59.7 fps | 54.0-58.1 fps (p95 frame 17-33 ms) |
+| iPhone 13 emulation, Low | 59.7-60.0 fps | 59.9-60.0 fps |
+| Phase 7 double replays, High, for comparison | 60.0 | 57.7-58.3 |
+
+Draw cost per frame (offices 3, High):
+- live: 10.2 ms;
+- replay: 16.8 ms, of which the Phase 7 background (`drawBack`) is 11.4 ms, against 3.4 ms live.
+  The replay zoom stops the strips copying 1:1. A Phase 7 double replay is the same at 10.1 ms.
+- Phase 8's own drawing: facades, panes and shards 0.2-0.3 ms; interiors about 1 ms.
+
+### Tests
+- `node --test tests/music/*.test.mjs`: **863 / 863** (846 before plus 17 in the new
+  `stick-the-landing-world3.test.mjs`), 75 s in total.
+- Slowest files:
+  - `stick-the-landing.test.mjs` 45.5 s;
+  - `features` 36.5 s;
+  - `world2` 33.4 s;
+  - `world3` 8.5 s.
+- Changes to existing tests (made because the campaign grew from 10 levels to 15):
+  - visuals: the campaign length is 15, and the "replay flag" check covers the first 10 levels;
+  - features: the portrait loop covers the first 10 levels, and World 3 portrait is in world3;
+  - world2: the WORLDS check covers the first two worlds, and ids are checked as unique over the
+    whole campaign.
+
+### Known issues (Phase 8)
+- **Setpieces start close to their buildings**, about 2 m away and with no run. The approach is
+  the stand and crouch, so the wall is already fading within 0.5 s of the spawn.
+- **Skylight windows are the widest in the game** (23 ticks to land, 11 Perfect). The vy 5.0 that
+  fixed the short-pike exploit made them generous. The Penthouse double is the harder variant.
+- **Pike skylights have a small second Good run** at holds 61-67 (some press times), after
+  over-rotation fails at 57-63. At hold 64, the body's bounding box passes 0.01 m under the
+  roof edge without touching. Every other landing hold clears a ceiling by 0.3 m or more.
+- **Setpiece replays on High desktop** run at 54-58 fps in software raster. Most of the cost is
+  the Phase 7 background under the replay zoom (above).
+- **The Phase 7 replay ease-out fix** slightly changes how existing replays hand back to the live
+  view.
+- **Crates through glass** are exercised only in a test level.
+- An **open `surfaceY` query** over a building returns the floor inside, not the roof (by design;
+  ceilings are skipped).
+- The **shard count** follows the quality setting at draw time (16 High, 7 Low). A switch during
+  a replay changes the count, not the motion.
+- **The warm-ups reuse layouts**: several levels share the same warm-up shapes and windows.
+- **No real-device testing**: no phone, GPU desktop or audio check by hand (TESTING §19).
+
+### Does the skylight flip feel like the highlight? (honest view)
+This judgement comes from numbers, screenshots and scripted play, not hands-on play.
+- **The spectacle carries it.** The wall dissolves to show a lit room, the pane bursts into
+  shards with a tinkle, and you land among desks under the hole. The replay then runs the whole
+  thing again in one slow, wide move from the roof. It is the most distinctive moment in the game.
+- **The difficulty doesn't.** The single skylights are the easiest landings in World 3. The
+  Penthouse double is the one that should feel earned.
+- **To make it a true highlight**, narrow the skylight windows: a smaller hole or zone, or a
+  higher drop within the 4.5 m limit. Re-measure afterwards.
+
+### Release status
+- **Uncommitted** on `claude/stick-the-landing-phase8`, as the brief requires.
+- **New:**
+  - `stick-the-landing/js/buildings.js`
+  - `stick-the-landing/js/world3.js`
+  - `tests/music/stick-the-landing-world3.test.mjs`
+- **Modified:**
+  - `stick-the-landing/`: `index.html`, `README.md`, `TESTING.md`, `HANDOFF.md`, `tools/solve.mjs`
+  - `stick-the-landing/js/`: `audio.js`, `framing.js`, `game.js`, `levels.js`, `main.js`,
+    `physics.js`, `render.js`, `replay.js`, `themes.js`, `worlds.js`, `windows.js` (generated)
+  - `tests/music/`: `stick-the-landing-features.test.mjs`, `stick-the-landing-visuals.test.mjs`,
+    `stick-the-landing-world2.test.mjs`
+  - `play/public/games.json`, `pages.html`
+  - `offline-files.json` (regenerated, adding the 2 new files)
+- **Proposed commit message:**
+
+  ```
+  Stick the Landing Phase 8: glass, building interiors, the skylight flip, World 3
+
+  Breakable glass as a force-free sensor (never a crash, landing or rest; crates pass through;
+  reset every spawn), building shells with terrain floors and ceilings (ceiling hits crash;
+  surfaceY skips them), code-drawn interiors behind a facade that fades to see-through while the
+  player or zone is inside, deterministic shards and a synthesised shatter. Setpieces replay from
+  the spawn in one continuous path-camera move. World 3: five levels (11-15) with skylight and
+  window entries, gated on level 10 and 20 stars (45 in all). windows.js regenerated; World 1-2
+  entries, levels, stars, tuning and the v2 save unchanged. Tests: 863/863.
+  ```
+
+
+## Phase 7 summary (record)
+
+### Theme format and pipeline (`js/themes.js`, `js/backdrop.js`, `js/scenery.js`)
+- Each theme has a `scene`: `seed`, `sky`, `light`, `weather`, `layers` (4-6, far to near) and
+  `foreground`. Ground and solids gain `texture` / `topTexture`. The format and how to author a
+  theme are documented at the top of `themes.js` and in the README.
+- `backdrop.js` is pure and seeded (mulberry32). `buildScene(theme)` turns each layer into
+  rect / poly / circ / line primitives over an 80 m span (cosine profiles, so it tiles), plus
+  moving-detail lists (blink, beacons, hooks, shimmer). It also holds the foreground items, and
+  `foregroundAlpha(item, protect, near, far)` (pure geometry).
+- `scenery.js` paints the scene:
+  - The sky is cached per screen size.
+  - Each layer is cached as a strip 1.5 screens wide, redrawn only when the camera leaves it, and
+    otherwise copied 1:1 at whole pixels (`depth(L) = size ?? 0.5 + 0.8·factor`, `baseY` relative
+    to a standing camera).
+  - Clouds and foreground pieces are cached sprites. Stars, lights, flyers and weather (capped,
+    High only) are drawn live.
+  - Texture tiles are generated at their on-screen size.
+  - The foreground is drawn last, faded by `Renderer.protectRects`: the player, spawn, zone with
+    its flag, and pit openings.
+- `render.js`:
+  - Draw order: back, pits, zone back, level, platforms, crates, grade wash (High), zone, trail,
+    player, effects, weather, foreground.
+  - The player gets an outline in the theme's colour and High-only gradient shading.
+  - Terrain is textured, with a top highlight and side shade on High; pit lips are brighter.
+  - Read-only towards the game. `setOutfit`, `updateCamera` and the landscape framing are
+    unchanged, as pinned by tests.
+
+### Effects (`js/effects.js`)
+- Dust: scaled by impact and coloured by the surface (`surfaceColor`).
+- A Perfect flash at the feet, and a burst for 700° and up.
+- Shake: capped at 0.12 m, on hard landings (impact > 6.5) and non-pit fails, and off under
+  `prefers-reduced-motion`.
+- Particles: 220 on High, 60 on Low.
+- Trail (High): 4 ghosts, 3 ticks apart, read from the recorder. Strength `(spin − 2)/8`.
+
+### Replay (`js/replay.js`, `js/main.js`)
+- `Recorder`: a Float64Array ring of 1200 ticks.
+  - Stride: 5 + 16 parts × 3 + crates × 4 + platforms × 3. At most 0.74 MB (The Yard).
+  - It captures in `main.js` after each `game.step`, reading bodies only.
+  - `segment(takeoff, end)` stays within one spawn (serial) and returns null once the take-off
+    has left the buffer.
+- `Replay`:
+  - Speed: the air at 0.35×, or faster for flights longer than 5.5 s (up to about 0.5× on Moon
+    Base). The crouch and the tail play at 0.7×, with a 0.45 s apex hold at 0.12×.
+  - Every recorded frame is shown in order. `pose(pos)` interpolates between frames and is exact
+    at whole frames.
+  - Camera: blends from the live camera to a ×1.45 zoom on the torso, and is clamped so the floor
+    stays in view.
+- Triggers (`autoReplayWanted`):
+  - campaign only, on `complete`, with the setting on and motion allowed;
+  - and one of: rotation ≥ 700, a Perfect with streak ≥ 3, or `objective.replay === true`.
+  The flag is read, never added to data. Practice replays only on request (V or the button). The
+  tutorial never replays.
+- The replay is queued at the result and starts when `pending.time ≤ RESULT_TIME − 0.6`.
+  - While it plays, `main.js` does not step the game, so the spawn waits and results cannot
+    change.
+  - A skip is a capture listener with `stopImmediatePropagation`, except on UI targets.
+  - `endReplay` resets the clock and releases input.
+- Display settings: `stick-the-landing.display` `{quality, autoReplay, autoLowDone}`, sanitized,
+  in `settings.js`.
+  - **This was deliberately a separate key**, so `defaultSettings()` and the test that pins it are
+    unchanged.
+  - Auto-Low (`slowWatch`): an EMA of frame time over 20 ms for 3 s, after a 1 s grace from each
+    level start or return to play. It happens once, with a notice.
+  - Low caps the canvas at 1.5 px per CSS px (High: 2). Framing is in canvas pixels, so only the
+    sharpness changes.
+
+### Tests and checks (Phase 7)
+- **`node --test tests/music/*.test.mjs`: 846 / 846 pass** (the Phase 6 baseline of 834, plus 12
+  in the new `tests/music/stick-the-landing-visuals.test.mjs`). No existing test was changed.
+- The new tests cover:
+  - scene format and seeded determinism (and a different scene per theme);
+  - the foreground fade geometry;
+  - the ring cap and order;
+  - frame-for-frame playback against a copy of the live state;
+  - segments within a spawn;
+  - **the sim identical** (bodies, events and results) with `renderer.draw`, effects, recording,
+    replays and quality switches on or off, on Yard, Quarry and Moon (stub canvas);
+  - the simulation files never import render code;
+  - the trigger rules;
+  - display sanitizing and the unchanged `defaultSettings`;
+  - the auto-Low watch;
+  - the particle and shake caps.
+- Browser tests (headless Chromium in this container, software rendering, no GPU), all with no
+  console errors:
+  - **Replays**: Yard 65/70/56 gave a streak-3 replay of 6.3 s; tick frozen; result 8,049 /
+    3 stars. Moon 66/116/106/104 gave no replay for the single, then replays for the double
+    (7.3 s), the front double (7.3 s) and the triple (watched, then also skipped with X: it ended
+    at once). Four Perfects, 20,296 either way.
+  - **Practice**: no automatic replay; V and the button replay with the tick frozen, and the
+    button works again afterwards (a bug fixed this phase). A tap skips without retrying.
+  - **Replays off**: no replay, and the setting is saved.
+  - **Reduced motion**: no replay, `shakeA` 0.
+- **Performance** (fps from rAF; draw cost includes a forced raster flush):
+
+  | Case | Result |
+  | --- | --- |
+  | Desktop 1280×720 @1×, High | 60.0 fps on all 10 levels, 0 frames over 20 ms (two runs) |
+  | Phone (iPhone 13 viewport), Low | 60.0 on all levels |
+  | Phone, Low, CPU throttled 4× | 48-60 (Phase 6 High under the same throttle: 44-55) |
+  | Desktop @2× (2560×1440), High, no GPU | **30-47** (Phase 6: 55-60) |
+  | Desktop @2×, Low | 60.0 on all levels |
+
+  During tuning, copying the strips 1:1 instead of upscaling them took The Quarry from 11.1 ms to 6.9 ms per frame (draw plus raster, @1×). Further
+  changes: the haze as sprites, batched snow, the grade cached, the Low canvas cap, and flat
+  fills on Low.
+- **Auto-Low**: a 20× CPU throttle on High tripped it after 7-10 s, once, with the notice.
+  Switching back to High by hand stayed High under throttle and after a reload.
+- **Soak**: 5 minutes, 37 replays, all 10 levels.
+  - JS heap after GC stayed flat at 6.4-7.5 MB.
+  - Live canvases stayed at 14-25 (3.9-7.6 Mpx), with no growth.
+  - fps 54-60 per 30 s window, with dips at level switches.
+- **Screenshots**, kept outside the repo in the session scratchpad
+  (`/tmp/claude-0/s/115416511889/scratchpad/p7/shots/`):
+  - `before-*` / `after-*` / `low-*` for every level, desktop and iPhone 13 portrait;
+  - contact sheets `cmp-d-1/2.png` and `cmp-p-1/2.png`;
+  - replay frames `r1`-`r6`;
+  - `q-autolow-notice.png`.
+
+### Looks, honestly
+- Best: Harbour at Dusk (a sun on the water, boats, glints), The Summit (moonlit ridges and pines,
+  snow), The Quarry (terraced strata), Big Top (tents and confetti) and The Yard.
+- Weakest:
+  - Night City is the darkest and lowest in contrast; it reads, but the layers are close in value.
+  - Moon Base's ground is plain grey.
+  - Rooftops' skyline is busy right behind the player, though the outline keeps the player
+    readable.
+
+### Known issues (Phase 7)
+- No GPU in the test container. A retina desktop rasterising in software runs High at 30-47 fps.
+  Real desktops normally rasterise canvas on the GPU, but this wasn't measured; auto-Low catches
+  machines that can't keep up. Phone results come from emulation (viewport and CPU throttle), not
+  real devices: TESTING §16-18.
+- Moon Base replays last about 7.3 s (low-gravity flights are long), even at the faster air rate.
+- Strips redraw when the camera leaves their margin (a frame of extra work). This shows as
+  occasional slow frames at level starts and switches, which the soak's per-window counts include.
+- Low draws at 1.5× on 3× phones: a little softer.
+- Weather and stars keep moving during a replay (they are not recorded). This is intentional.
+
+### Release status
+- Uncommitted on `claude/stick-the-landing-phase7`, by request. Changed:
+  - `stick-the-landing/`: `css/style.css`, `index.html`, `js/hud.js`, `js/main.js`, `js/render.js`,
+    `js/settings.js`, `js/themes.js`, `README.md`, `TESTING.md`, `HANDOFF.md`;
+  - new in `stick-the-landing/js/`: `backdrop.js`, `scenery.js`, `effects.js`, `replay.js`;
+  - new test: `tests/music/stick-the-landing-visuals.test.mjs`;
+  - `offline-files.json`, regenerated (+4 files).
+- Proposed commit message:
+
+  ```
+  Stick the Landing Phase 7: layered backgrounds, effects, instant replays, quality
+
+  Seeded, layered, code-drawn backgrounds for all 10 themes (cached parallax strips, sky, weather,
+  foreground that fades near the player and zone), terrain textures and player shading; flip
+  trail, landing dust, Perfect flash and burst, capped shake (off with reduced motion); instant
+  replays from a ring buffer of recorded frames (doubles+, Perfect streaks of 3+, replay: true
+  objectives; skippable, can be switched off, never change results); High/Low quality with a
+  one-time automatic switch to Low. The simulation, level data and saves are unchanged; new
+  display settings live in their own key. Tests: 846/846.
+  ```
+
+### What Phase 8 needs
+- **Breakable glass**: a terrain kind whose body breaks on an impact over a threshold (a contact
+  callback in `physics.js`), turning into pieces as crates (or render-only shards). That is a
+  physics change, so `windows.js` must be regenerated (about 17 minutes) and the hashed sources
+  will change.
+- **Crashing through a window without it counting as a crash**: `game.js` needs to classify
+  contacts with glass separately from head/torso fails. This is a rule change, with tests.
+- **Ceilings and headroom**: terrain above the play area. `framing.js` must keep the ceiling in
+  view in portrait, and `surfaceY` users must ignore ceilings. The solver must treat a head
+  contact with a ceiling as a fail or a bounce.
+- **One continuous shot through a building with a see-through wall**:
+  - a new layer kind or level-attached "interior" drawn between the back and the level, with a
+    wall that turns translucent when the player is inside (`protectRects` can give the rectangle);
+  - the live camera may need a wider frame for that objective (`framing.js`, a framing change, so
+    ask first);
+  - the replay camera must allow a longer segment (raise `REPLAY_CAP` or the segment cap) and
+    avoid cutting inside walls.
+- **`replay: true` setpieces**: add the flag to the new objectives' data; the triggers already
+  read it. Consider `replay: { from: 'spawn' }` for shots longer than take-off to landing.
+- **World 3**: new themes reuse the scene format. Possible new layer kinds: interiors, glass
+  towers with reflections. A third `worlds.js` entry needs star gates.
+- **Render, camera and replay extensions**:
+  - the recorder must also capture glass shards (more bodies: the stride grows; the cap may need
+    cutting);
+  - `Replay.camera` needs a path mode for the continuous shot;
+  - `render.js` needs a back-to-front pass for interiors;
+  - the effects need a glass-shatter particle kind.
+- If Phase 8 changes physics, re-run `node tools/solve.mjs --windows` and re-check every pinned
+  window.
+
+## Phase 6 summary (record)
 
 ### Bonuses (`js/scoring.js`, `js/game.js`)
 - Streak: `streakPercent(n) = min(50, 10 × (n − 1))` for the n-th Perfect in a row in one level
