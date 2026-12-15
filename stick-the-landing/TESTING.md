@@ -219,5 +219,28 @@ check:
       says so. Choosing High again afterwards is kept.
 - [ ] Play for 5 minutes with many replays: no growing slowdown.
 
+## 19. World 3 on a phone (Phase 8)
+
+Reach World 3 (level 10 completed and 20 ★; or load a save with Worlds 1-2 done).
+- [ ] The level select has a third tab, **World 3**, locked with "opens after level 10 is finished
+      and with 20 ★" until then. The total reads ★ x / 45.
+- [ ] Play levels 11-15 on a phone in portrait and in landscape. Every objective can be landed; the
+      ceiling and the skylight of an interior objective are in the portrait frame.
+- [ ] **The wall fade.** At the spawn of a glass objective (Glass Street 3, Office Block 3 and 4,
+      The Atrium 2, Night Shift 3 and 4, Penthouse 2 and 4) the building's outer wall fades to
+      see-through within about half a second, so the room is visible before the take-off. It stays
+      see-through until the next objective. Objectives outside a building (and Glass Street 4, on
+      the shop's roof) show it solid again.
+- [ ] **The continuous shot.** From take-off to landing there is no cut, no black frame and no
+      pause, live and in the automatic replay that follows. The replay starts from the run-up and
+      pans smoothly; it never shows a solid wall in front of the player.
+- [ ] The glass breaks with shards that fall and lie on the floor; the shards in the replay look
+      the same as live. After a fail and on the retry, the pane is whole again.
+- [ ] **The shatter sound**: a crack and a short tinkle as the pane breaks, again when the replay
+      reaches the break, and nothing while paused or with the tab hidden.
+- [ ] A head or back hitting a ceiling (try a long hold in Office Block 2) is a crash; flying
+      through the glass itself never is.
+- [ ] On Low quality: fewer shards and no light cones, still smooth.
+
 Write down the device, OS and browser version for each run, and anything that differs from this
 list.

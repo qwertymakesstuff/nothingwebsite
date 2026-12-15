@@ -1,7 +1,7 @@
 // Game rules for one level: objectives, score, lives and outcomes. Drives the physics at a fixed
 // 60 Hz tick. No DOM or canvas, so tests can run whole attempts in Node.
 
-import { createWorld, addTerrain, addWall, addCrate, resetCrate, stepWorld, addPlatform, resetPlatform, drivePlatform } from './physics.js';
+import { createWorld, addTerrain, addWall, addCrate, resetCrate, stepWorld, addPlatform, resetPlatform, drivePlatform, addGlass, resetGlass } from './physics.js';
 import { Player } from './player.js';
 import { LEVELS, trampolineAt, allowedShapes } from './levels.js';
 import { TICK, LIVES } from './config.js';
@@ -36,10 +36,11 @@ export class Game {
     this.startObjective = Math.max(0, Math.min(level.objectives.length - 1, objective | 0));
     this.choice = SHAPES[shape] ? shape : DEFAULT_SHAPE;
     this.shape = this.choice;
-    const { world, touching, impacts } = createWorld(level.gravity);
+    const { world, touching, impacts, glass } = createWorld(level.gravity);
     this.world = world;
     this.touching = touching;
     this.impacts = impacts;
+    this.shattered = glass;       // panes broken this tick (physics.js), drained in step()
     const b = level.bounds;
     // terrain first, then the two side walls generated from the bounds (down past killY, so
     // nothing can slip out sideways while falling into a pit)
@@ -48,12 +49,16 @@ export class Game {
     addWall(world, b.maxX, level.killY - 2, b.maxX, b.maxY);
     this.crates = level.crates.map(c => addCrate(world, c));
     this.platforms = (level.platforms || []).map(p => addPlatform(world, p));
+    // Phase 8: glass panes (sensors: they break, they never push), in level order
+    this.panes = (level.glass || []).map(g => addGlass(world, g));
     this.player = null;
     this.events = [];
     this.restartLevel();
   }
 
   get objective() { return this.level.objectives[this.index]; }
+  // Phase 8: whether the pane with this index is broken
+  paneBroken(i) { return !!this.panes[i]?.getUserData().broken; }
   // The shapes the current objective allows (every shape unless it has a `shapes` list).
   get allowedShapes() { return allowedShapes(this.objective, SHAPE_ORDER); }
   get restricted() { return this.allowedShapes.length < SHAPE_ORDER.length; }
@@ -97,6 +102,8 @@ export class Game {
     this.impacts.length = 0;
     for (const c of this.crates) resetCrate(c);
     for (const p of this.platforms) resetPlatform(p);
+    for (const g of this.panes) resetGlass(g);   // every pane whole again
+    this.shattered.length = 0;
     this.clock = 0;               // ticks since this spawn: the platforms' time
     const o = this.objective;
     const allowed = this.allowedShapes;
@@ -167,6 +174,12 @@ export class Game {
     if (pl.state !== 'limp' && pl.torso.getPosition().y < this.level.killY) pl.fail('pit');
     for (const c of this.crates) if (c.isActive() && c.getPosition().y < this.level.killY - 2) c.setActive(false);
     for (const e of pl.events.splice(0)) this.handle(e);
+    // glass broken this tick: one event per pane, with where it broke and how fast the body was
+    // going (for the shards and the sound; nothing in the rules reads it)
+    for (const { pane, body } of this.shattered.splice(0)) {
+      const p = body.getPosition(), v = body.getLinearVelocity();
+      this.emit({ type: 'glass', id: pane.id, x: p.x, y: p.y, vx: v.x, vy: v.y, crate: body.getUserData()?.kind === 'crate' });
+    }
     // the hold the solver counts: ticks with the button down from the press that crouched
     if (this.holding) { if (held) this.hold++; else this.holding = false; }
     // for the sound: the hardest new contact this tick (bodies and crates hitting things)

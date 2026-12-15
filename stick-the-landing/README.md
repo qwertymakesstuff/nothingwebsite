@@ -1,6 +1,6 @@
 # Stick the Landing (`/stick-the-landing/`)
 
-A one-button physics game about backflips and front flips, in two worlds of five levels. A ragdoll of 16 rigid
+A one-button physics game about backflips and front flips, in three worlds of five levels. A ragdoll of 16 rigid
 parts and 15 motorised hinges jumps, spins and has to land on its feet inside a green zone. The
 flip is not animated: joint motors pull the body into poses, a torque on the torso starts the spin,
 and tucking or opening up changes how fast it turns. Plain HTML, CSS and ES modules, no build step.
@@ -201,8 +201,8 @@ desktop and in portrait. Pits must stay dark and the zone clearly visible.
 - Automatic replays, in the campaign only, after a landing that is:
   - a double or more (700° and up);
   - a Perfect with a streak of 3 or more;
-  - on an objective with `replay: true` (an optional flag for future setpieces; no current
-    objective has it).
+  - on an objective with `replay: true`, or a setpiece with `replay: { from: 'spawn' }` (World 3:
+    see "Glass, interiors and World 3" below).
 - They start 0.6 s after the result shows. They cover take-off to touchdown plus 40 ticks, played
   at 0.35× (long low-gravity flights at up to 0.5×, so the air part lasts at most 5.5 s). The
   crouch and the tail play at 0.7×, with a brief hold at the apex.
@@ -227,6 +227,115 @@ High or Low, from the "Quality" button on the start and pause screens:
   level starts), the game switches to Low once and says so. It does not switch again, even if you
   choose High afterwards.
 
+## Glass, interiors and World 3 (Phase 8)
+
+World 3 (levels 11-15, `js/world3.js`) takes the flips downtown and indoors: through skylights,
+through windows, and under ceilings.
+
+### The continuous-shot rule
+
+From take-off to landing the player is shown without a cut, a fade to black, a loading pause or a
+scene change, and the simulation never stops. A building's outer wall (the facade) is see-through
+while the objective's zone is inside it, so the room is in view from the spawn on, before the glass
+breaks, and the whole time the player is inside. Replays of these flips are one continuous camera
+move that never looks through or past an opaque wall. Tests check this with the real renderer
+(`tests/music/stick-the-landing-world3.test.mjs`, "the continuous shot").
+
+### Glass
+
+- A pane `{ id, x, y, w, h }` in a level's `glass` list is a planck **sensor**: it has no physical
+  effect at all. A flight through it is identical, tick by tick, to the same flight without it
+  (tested).
+- The first body part or crate to overlap a pane breaks it: the game emits a `glass` event
+  `{ tick, id, x, y, vx, vy, crate }` (where and how fast the body went through). A pane breaks
+  once per spawn.
+- Contacts with glass never count as touching: not for feet-down, not for `torsoHit` (a head
+  through glass is not a crash), not for resting, and they make no impact sound.
+- Glass is never a spawn or a landing surface.
+- **Crates** fall straight through panes and break them (a crate can be knocked through a skylight).
+- Every pane is whole again at every spawn (a retry, a new objective, a restart).
+
+### Interiors and ceilings
+
+- A building is ordinary terrain plus drawing. Its floors, side walls (with openings) and roof are
+  terrain boxes. Roof pieces and the wall above an opening are marked `ceiling: true`: solid, and a
+  head or torso hit on one is a crash.
+- `surfaceY(level, x)` (an open query) skips ceilings, so the ground found inside a room is its
+  floor (or a mezzanine or desk), never its roof. A query from a point, `surfaceY(level, x, y)`, counts
+  a ceiling only when the point is on or above it, so a spawn on a roof stands on the roof.
+- The facade and the room behind it (back wall, lamps, furniture, daylight from a skylight) are
+  drawn in code (`js/buildings.js`). The facade has no body.
+- Every hold that lands in an interior objective's window was checked to clear its ceiling
+  (`tools/solve.mjs` reports the headroom for every hold; the World 3 test checks every other hold
+  of every window).
+
+### The wall fade
+
+The facade's opacity eases between 1 and 0.15 (`FADE_MIN`), about 0.5 s from one to the other:
+- 0.15 while the objective's zone is inside the building (every setpiece), or while the player is
+  inside it;
+- 1 otherwise: an objective outside the building fades it back, even when the player stands on its
+  roof.
+It is drawing only. A replay uses the same rule on its recorded frames, so the wall is already
+see-through on its first frame.
+
+### Shards and the shatter
+
+- A break throws 16 shards (7 on Low). Each shard's position is a function of the break (the pane,
+  the tick, and the body's position and velocity there, read from the recorded frames) and of the
+  game time since. A replay draws exactly the same shards as the live attempt. They fall, land on the
+  surface below and lie there until the next spawn.
+- The shatter is synthesised: a bright crack, a burst of filtered noise and a tinkle tail of small
+  high notes. It is on the game bus, so it is silent while paused or hidden, and it plays again
+  when a replay's play head crosses the break.
+
+### Setpiece replays
+
+An objective with `replay: { from: 'spawn' }` (every World 3 glass objective) replays
+automatically after a landing in its zone:
+- The replay starts up to 90 ticks (1.5 s) before take-off, so the run-up, the break, the room and
+  the landing are all in it.
+- The **path camera** follows the torso's path, averaged over 24 frames either side, at a gentler
+  zoom (×1.12). It eases in from the live view and out to it over 1.1 s: one continuous move, with no
+  cut.
+- The record already holds every pane's state per tick (a bitmask in the frame header). Memory is
+  unchanged by Phase 8: one 1200-tick buffer per level, at most 0.60 MB in World 3 (0.74 MB in
+  World 1).
+
+### Authoring a building
+
+`shell()` in `js/world3.js` builds one building's terrain, glass and drawing from a short
+description, so the pieces always line up:
+
+```js
+...city(
+  roof(-3, 12, 7.5),                        // a plain roof block, top at 7.5 m
+  shell({ id: 'atrium', x: 10, w: 18, floor: 0, roof: 6.2,
+          skylight: [10.5, 13.6],           // an opening in the roof, filled with a pane 'atrium-sky'
+          mezzanine: { x: 10.3, w: 6.7, y: 3.0 },
+          wall: { color: '#d8cfc0', trim: '#9b8f7c', windows: 'atrium' },
+          interior: { kind: 'atrium' } }),
+),
+```
+
+- `left` / `right: [y0, y1]` open a side wall (a window or a door, with a pane `id-left` /
+  `id-right`). `t` is the wall thickness (0.3 m).
+- `wall.windows` is the painted style ('shopfront', 'office', 'atrium', 'night', 'tower');
+  `interior.kind` picks the furniture ('shop', 'office', 'print', 'stair', 'atrium', 'lab', 'suite',
+  'penthouse'). Colours default to the theme's `building` look.
+- An objective that should break panes lists them in `glass: [...]` (the solver checks every
+  landing hold breaks them) and carries `replay: { from: 'spawn' }`.
+- Measure before you place: `node tools/solve.mjs <level id> --shape all` prints each window. Keep
+  drops at 4.5 m or less, and long drops to tuck and pike (see HANDOFF.md, "drop survival").
+
+### World 3 patterns
+
+- **Skylight**: take off 1 m from the roof's edge, `jump: { vx: 2.0, vy: 5.0 }`, a 3.1 m skylight
+  starting 1.5 m past the edge, the floor 4.5 m below the take-off, the zone 2 m past the edge.
+- **Skylight double**: the same with `vx: 2.0, spin: 55` and `minRotation: 700`.
+- **Balcony window**: a 2.2 m balcony level with the room's floor, a floor-to-ceiling opening (4.3 m),
+  the roof 4.6 m up; a front flip with `vx: 2.0`, or a backflip with `vx: 1.2`. Tuck and pike only.
+
 ## Sound
 
 Every sound is made in code with WebAudio (`js/audio.js`): the crouch and take-off, a whoosh that
@@ -250,10 +359,11 @@ the player is moving (louder the faster it goes). There is no music.
 
 ## Campaign
 
-A start screen leads to the level select, which shows one world at a time (World 1 / World 2 tabs,
-or `Q` / `E`), the stars in each world and the total out of 30. Level 1 is always open; each later
-level opens when the one before it has been completed (1 star or more), and World 2 also needs 10
-stars in total over every level ("Needs 10 ★ in total" on a locked level). Keyboard (arrow keys,
+A start screen leads to the level select, which shows one world at a time (World 1 / World 2 /
+World 3 tabs, or `Q` / `E`), the stars in each world and the total out of 45. Level 1 is always open; each later
+level opens when the one before it has been completed (1 star or more). World 2 also needs 10
+stars in total over every level ("Needs 10 ★ in total" on a locked level), and World 3 needs level
+10 completed and 20 stars. Keyboard (arrow keys,
 Enter, Esc to go back), mouse and touch all work, on desktop and on a phone in either orientation.
 
 | # | Level (theme) | Objectives |
@@ -268,6 +378,11 @@ Enter, Esc to go back), mouse and touch all work, on desktop and on a phone in e
 | 8 | Moon Base (half gravity) | a soft single · a double · **a front double** · **a triple** required |
 | 9 | Big Top | **pike only** on flat ground · **layout only** off a 2 m stand · **pike only** double from a bed · **layout only** on flat ground |
 | 10 | The Summit (0.8 gravity) | a bed single · onto a moving ferry · **pike only** double off a 3 m peak · a double from a bed |
+| 11 | Glass Street (World 3, downtown) | rooftop warm-up · a front flip · **through a shop window** off a balcony · off the shop's roof (2.5 m) |
+| 12 | Office Block | inside an open-plan office · up onto a desk under the ceiling · **a skylight flip** into the print room (4.5 m) · **a backflip through a fire door** |
+| 13 | The Atrium | a tower top · **through the atrium's skylight onto its mezzanine** · a lobby front flip · onto the reception desk |
+| 14 | Night Shift | a night roof · a double down to the next roof · **a skylight flip** into the server room · **a backflip through a window** |
+| 15 | Penthouse (dusk) | a sky deck front flip · **through a glass balcony door** · a double down onto a tower · **the penthouse skylight as a double** |
 
 Gaps in the ground are pits: falling below the level's `killY` is a fail (limp, −1 life, the
 objective resets, and moving platforms go back to their start). An objective with `minRotation` only counts a landing with that much rotation
@@ -296,6 +411,11 @@ They were derived from `tools/solve.mjs`, which plays every hold length from a f
 | Moon Base | 11,800 | 16,000 | 18,328 |
 | Big Top | 8,500 | 10,300 | 12,135 |
 | The Summit | 9,000 | 12,800 | 14,834 |
+| Glass Street | 5,600 | 6,900 | 8,298 |
+| Office Block | 5,700 | 7,100 | 8,432 |
+| The Atrium | 5,600 | 7,000 | 8,336 |
+| Night Shift | 7,200 | 8,900 | 10,418 |
+| Penthouse | 8,600 | 10,500 | 12,270 |
 
 World 2 uses the same rule, with the objective's allowed shape where it is restricted and, for an
 objective on a moving platform, the window at its best press tick. On the Moon Base the best
@@ -367,8 +487,9 @@ on flat ground with the default jump, or if any backflip window moves by more th
 
 ## Adding a level
 
-1. Add an entry to `LEVELS` in `js/levels.js` or `WORLD2` in `js/world2.js` (the formats are
-   documented at the top of each file). Pick a theme from `js/themes.js` or add one. Give it a new
+1. Add an entry to `LEVELS` in `js/levels.js`, `WORLD2` in `js/world2.js` or `WORLD3` in
+   `js/world3.js` (the formats are documented at the top of each file; buildings and glass: see
+   "Authoring a building"). Pick a theme from `js/themes.js` or add one. Give it a new
    `id`: saves are keyed by it. A new world is an entry in `WORLDS` (`js/worlds.js`) with its star
    gate.
 2. Place spawns on surfaces and zones where the jump lands. Start from the measured reach: on
@@ -392,7 +513,9 @@ on flat ground with the default jump, or if any backflip window moves by more th
 4. Set `stars` from the solver as described above, then run the tests: they check the level data,
    the window targets, and that the thresholds match (World 2: `W2_WINDOWS`, `W2_PRESSES` and
    `W2_STARS` in `tests/music/stick-the-landing-world2.test.mjs`).
-5. Regenerate the offline file list if you added files: `node tools/offline/build-manifest.mjs`.
+5. Regenerate the practice window data: `node stick-the-landing/tools/solve.mjs --windows` (about
+   30 minutes for all 15 levels). Add any new level file to `WINDOW_SOURCES` in `tools/solve.mjs`.
+6. Regenerate the offline file list if you added files: `node tools/offline/build-manifest.mjs`.
 
 ## Adding a trick
 
@@ -442,7 +565,7 @@ the base score, practice (no lives, no score, retry, no progress writes), slow m
 identical ticks through the clock, the game's hold count matching the solver's, the feedback line,
 the generated window data (source hash, coverage, re-solved samples), the tutorial's steps and a
 tutorial game, outfit unlocks and sanitizing, stats counting, isolation, reset and corrupt keys, and
-the portrait frame on all 46 objectives.
+the portrait frame on all 46 World 1-2 objectives.
 
 `node --test tests/music/stick-the-landing-visuals.test.mjs` covers Phase 7 without a DOM:
 - every theme's scene: layer count, order and kinds, capped weather, textures;
@@ -458,3 +581,15 @@ the portrait frame on all 46 objectives.
 - the display settings' sanitizing;
 - the auto-Low watch;
 - the particle and shake caps.
+
+`node --test tests/music/stick-the-landing-world3.test.mjs` covers Phase 8 without a DOM:
+- glass as a sensor (flights through panes identical tick by tick to flights without them), crates
+  through glass, contact classification at the physics level, a head through glass not crashing;
+- panes resetting on every spawn, retry and restart;
+- `surfaceY` and ceilings, a ceiling crash, and headroom and broken panes on every other hold of
+  every World 3 window;
+- the World 3 data, the 20-star and level-10 gate, the window targets and the star thresholds;
+- the replay segment from the run-up with the pane bits, its memory, deterministic shards;
+- the continuous shot, live and in the replay, through the real renderer on a stub canvas;
+- the wall fade rule, the shatter sound, portrait framing (World 3 fits with its ceilings; Worlds
+  1-2 hash-identical to Phase 7), and the World 1-2 `windows.js` entries hash-identical to Phase 7.

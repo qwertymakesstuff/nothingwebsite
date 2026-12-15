@@ -21,6 +21,9 @@
 //   complete                           objective complete
 //   stars <n>                          level complete jingle: one rising note per star
 //   failed                             out of lives
+//   shatter { speed }                  a pane breaking (Phase 8): a bright crack and a burst of
+//                                      noise, then a tinkle tail of small glassy notes (the
+//                                      pieces landing), on the game bus like every world sound
 //   move, select                       menu focus moved, button pressed
 // spin(rate): the whoosh that follows the torso's angular speed (rad/s) while flying; 0 stops it.
 // hum(level): the low motor drone of moving platforms, 0-1 (their speed near the camera); 0 stops
@@ -102,6 +105,15 @@ export function createAudio({ AudioContextClass = globalThis.AudioContext || glo
       const k = clamp01((speed - 1) / 7);
       noise(gameBus, t, 0.05 + 0.07 * k, 0.05 + 0.3 * k, crate ? 900 : 260 + 260 * k, crate ? 'bandpass' : 'lowpass', null, crate ? 3 : 1);
       if (crate) tone(gameBus, 'square', 210 + Math.random() * 40, t, 0.06, 0.025 + 0.04 * k, 160);
+    },
+    shatter: (t, { speed = 5 } = {}) => {
+      const k = 0.5 + 0.5 * clamp01((speed - 2) / 8);
+      noise(gameBus, t, 0.09, 0.42 * k, 5200, 'highpass');                    // the crack
+      noise(gameBus, t, 0.32, 0.28 * k, 3200, 'bandpass', 1400, 0.9);          // the burst
+      tone(gameBus, 'triangle', 2400, t, 0.05, 0.05 * k, 1800);
+      // the tinkle tail: small high notes, scattered over half a second (fixed pattern)
+      const TAIL = [[0.09, 3520], [0.15, 4186], [0.2, 3136], [0.27, 4699], [0.33, 3729], [0.42, 4435], [0.5, 3322], [0.61, 3951]];
+      TAIL.forEach(([dt, f], i) => tone(gameBus, 'sine', f, t + dt, 0.12, (0.05 - i * 0.004) * k, f * 0.97));
     },
     boing: t => { tone(gameBus, 'sine', 130, t, 0.42, 0.22, 330); tone(gameBus, 'triangle', 260, t + 0.01, 0.3, 0.06, 620); noise(gameBus, t, 0.08, 0.1, 260, 'lowpass'); },
     wipeout: t => { tone(gameBus, 'sawtooth', 190, t, 0.35, 0.05, 80); noise(gameBus, t, 0.18, 0.2, 380, 'lowpass'); },

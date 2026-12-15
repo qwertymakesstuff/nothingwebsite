@@ -311,6 +311,170 @@ export const THEMES = {
     fence: '#5a6478',
     pit: '#060d18',
   },
+
+  // ── World 3 (Phase 8): downtown and building interiors ──
+  // Every World 3 theme also has `building`: the default facade and room colours (a level's
+  // building can override them: wall / interior in world3.js), and solids for the building kinds
+  // (roof, wall, floor, desk, balcony).
+  //   building   facade (wall colour), trim (frames and cornices), pane (window glass on the
+  //              facade), lit (lit window colour), back (the room's back wall), floor (the room's
+  //              floor strip), light (ceiling lamp colour), prop (furniture), propEdge, glass
+  //              (the breakable panes' tint), glassEdge
+
+  // Late morning on a shopping street: blue sky, glass towers behind, pale stone and shop awnings.
+  downtown: {
+    sky: ['#5aa3e6', '#e4eef6'],
+    scene: {
+      seed: 311,
+      sky: { stops: [[0, '#4c98e2'], [0.6, '#a9cdee'], [1, '#e9f1f7']], glow: { x: 0.2, y: 0.14, r: 0.04, color: '#fffbe8', halo: 'rgba(255, 250, 225, 0.4)' }, clouds: { count: 5, color: 'rgba(255, 255, 255, 0.85)', y: [0.05, 0.3], speed: 0.3, size: 1.9 }, aircraft: 1, birds: 3 },
+      light: { dir: -1, tint: '#e9f1f7', grade: ['rgba(255, 255, 255, 0.05)', 'rgba(30, 40, 60, 0.10)'], outline: '#1d2433' },
+      weather: { kind: 'haze', count: 5, color: 'rgba(255, 255, 255, 0.10)' },
+      layers: [
+        { kind: 'skyline', factor: 0.06, base: 1.2, color: '#c3d6ea', h: [4, 9], w: [1, 2], gap: [0, 0.4], setback: 0.3, windows: { color: 'rgba(240, 250, 255, 0.45)', lit: 0.7, dark: 0.4, w: 0.1, h: 0.18, dx: 0.24, dy: 0.32 } },
+        { kind: 'skyline', factor: 0.13, base: 1.0, color: '#a6bfd8', h: [3, 7], w: [1.2, 2.2], gap: [0, 0.5], aerials: 0.3, windows: { color: 'rgba(235, 248, 255, 0.55)', lit: 0.75, dark: 0.45, w: 0.14, h: 0.22, dx: 0.3, dy: 0.4 } },
+        { kind: 'skyline', factor: 0.24, base: 0.9, color: '#8aa5c1', h: [2.2, 4.6], w: [1.4, 2.6], gap: [0.1, 0.8], tanks: true, windows: { color: 'rgba(240, 250, 255, 0.6)', lit: 0.8, dark: 0.35 } },
+        { kind: 'skyline', factor: 0.38, base: 0.7, color: '#6f88a4', h: [1.4, 2.8], w: [1.6, 3], gap: [0.4, 1.6], tanks: true, aerials: 0.4, windows: { color: 'rgba(250, 252, 255, 0.6)', off: 'rgba(30, 50, 80, 0.25)', lit: 0.8, dark: 0.35, blink: 0.02 }, detail: true },
+      ],
+      foreground: { kinds: ['bollard', 'rail', 'vent'], color: '#2c3240', factor: 1.35, gap: [5, 11] },
+    },
+    ground: { fill: '#8c8f97', top: '#5a5e68', topH: 0.14, texture: 'concrete', topTexture: 'tar' },
+    solids: {
+      box: { fill: '#b9bec8', edge: '#6b7180', pattern: 'courses', texture: 'concrete' },
+      roof: { fill: '#9aa0ab', edge: '#5d6371', pattern: 'courses', texture: 'concrete' },
+      wall: { fill: '#c9d3df', edge: '#7f8ca0', pattern: 'courses', texture: 'concrete' },
+      floor: { fill: '#a89a86', edge: '#6b5f4e', pattern: 'planks', texture: 'wood' },
+      desk: { fill: '#b98a5a', edge: '#6e4c2c', pattern: 'planks', texture: 'wood' },
+      balcony: { fill: '#c4cad4', edge: '#5d6371', pattern: 'slats', texture: 'metal' },
+    },
+    building: { facade: '#c9d3df', trim: '#8e9cb0', pane: '#7fa6c9', lit: '#fff1c8', back: '#efe6d6', floor: '#b79f80', light: '#fff6dc', prop: '#d86a4a', propEdge: '#7a3524', glass: 'rgba(190, 225, 255, 0.38)', glassEdge: 'rgba(240, 250, 255, 0.9)' },
+    crate: { fill: '#c9a46a', edge: '#7a5d34' },
+    fence: '#5d6371',
+    pit: '#1a1d26',
+  },
+
+  // An office block at midday: warm stone towers, rows of windows, carpet and desks inside.
+  offices: {
+    sky: ['#6fa9dc', '#f2ead9'],
+    scene: {
+      seed: 512,
+      sky: { stops: [[0, '#5f9fd8'], [0.6, '#b9d3ea'], [1, '#f4ecdc']], glow: { x: 0.85, y: 0.12, r: 0.04, color: '#fffbe8', halo: 'rgba(255, 245, 215, 0.4)' }, clouds: { count: 4, color: 'rgba(255, 255, 255, 0.8)', y: [0.05, 0.28], speed: 0.25, size: 2 }, birds: 2 },
+      light: { dir: 1, tint: '#f4ecdc', grade: ['rgba(255, 240, 210, 0.06)', 'rgba(50, 40, 30, 0.10)'], outline: '#262230' },
+      weather: { kind: 'motes', count: 18, color: 'rgba(255, 250, 230, 0.6)' },
+      layers: [
+        { kind: 'skyline', factor: 0.06, base: 1.2, color: '#d5d0c6', h: [3, 7], w: [1.2, 2.4], gap: [0, 0.4], windows: { color: 'rgba(255, 250, 235, 0.35)', lit: 0.6, dark: 0.5, w: 0.12, h: 0.16, dx: 0.28, dy: 0.36 } },
+        { kind: 'skyline', factor: 0.14, base: 1.0, color: '#bdb4a6', h: [2.6, 5.6], w: [1.4, 2.6], gap: [0, 0.6], aerials: 0.25, windows: { color: 'rgba(255, 248, 230, 0.45)', lit: 0.7, dark: 0.45 } },
+        { kind: 'skyline', factor: 0.25, base: 0.8, color: '#a2978a', h: [2, 4], w: [1.6, 3], gap: [0.2, 1], tanks: true, windows: { color: 'rgba(255, 245, 225, 0.55)', lit: 0.75, dark: 0.4 } },
+        { kind: 'skyline', factor: 0.38, base: 0.6, color: '#857a6d', h: [1.2, 2.6], w: [1.8, 3.2], gap: [0.4, 1.6], tanks: true, aerials: 0.3, windows: { color: 'rgba(255, 245, 220, 0.6)', off: 'rgba(60, 50, 40, 0.25)', lit: 0.8, dark: 0.35 }, detail: true },
+      ],
+      foreground: { kinds: ['vent', 'rail'], color: '#2e2a28', factor: 1.35, gap: [5, 11] },
+    },
+    ground: { fill: '#8a7f72', top: '#5c564f', topH: 0.14, texture: 'concrete', topTexture: 'tar' },
+    solids: {
+      box: { fill: '#b7a58c', edge: '#7d6b55', pattern: 'courses', texture: 'concrete' },
+      roof: { fill: '#958b7e', edge: '#5f574d', pattern: 'courses', texture: 'concrete' },
+      wall: { fill: '#b7a58c', edge: '#7d6b55', pattern: 'bricks', texture: 'brick' },
+      floor: { fill: '#8f8b84', edge: '#5a5650', pattern: 'courses', texture: 'concrete' },
+      desk: { fill: '#d9d2c4', edge: '#7a7264', pattern: 'slats', texture: 'wood' },
+      balcony: { fill: '#7a7f88', edge: '#41454d', pattern: 'girder', texture: 'metal' },
+    },
+    building: { facade: '#b7a58c', trim: '#7d6b55', pane: '#6f8fae', lit: '#fff0c4', back: '#e7e2d6', floor: '#5f6b7a', light: '#fffbe8', prop: '#4f6f8f', propEdge: '#2c3e52', glass: 'rgba(200, 230, 255, 0.36)', glassEdge: 'rgba(245, 250, 255, 0.9)' },
+    crate: { fill: '#c49a62', edge: '#76592f' },
+    fence: '#5f574d',
+    pit: '#1c1916',
+  },
+
+  // A tall glass atrium on a bright afternoon: pale stone, a long skylight, plants in the lobby.
+  atrium: {
+    sky: ['#4d9be0', '#f3e8d2'],
+    scene: {
+      seed: 733,
+      sky: { stops: [[0, '#3f8fdc'], [0.55, '#9ec6ec'], [1, '#f6ead2']], glow: { x: 0.12, y: 0.12, r: 0.045, color: '#fffbe8', halo: 'rgba(255, 245, 215, 0.45)' }, clouds: { count: 6, color: 'rgba(255, 255, 255, 0.85)', y: [0.05, 0.32], speed: 0.3, size: 1.7 }, aircraft: 1, birds: 2 },
+      light: { dir: -1, tint: '#f6ead2', grade: ['rgba(255, 240, 200, 0.07)', 'rgba(40, 40, 50, 0.10)'], outline: '#1f2433' },
+      weather: { kind: 'motes', count: 22, color: 'rgba(255, 250, 225, 0.7)' },
+      layers: [
+        { kind: 'skyline', factor: 0.06, base: 1.4, color: '#c9dcee', h: [4, 9], w: [0.9, 1.8], gap: [0, 0.4], setback: 0.4, windows: { color: 'rgba(245, 252, 255, 0.45)', lit: 0.7, dark: 0.4, w: 0.1, h: 0.2, dx: 0.22, dy: 0.32 } },
+        { kind: 'skyline', factor: 0.14, base: 1.2, color: '#aac4dd', h: [3, 7], w: [1.2, 2.2], gap: [0, 0.5], aerials: 0.35, windows: { color: 'rgba(240, 250, 255, 0.55)', lit: 0.75, dark: 0.4 } },
+        { kind: 'hills', factor: 0.26, base: 0.4, color: '#8fb0cf', h: [0.4, 1], waves: [2, 5], trees: '#7fa3c4', treeH: [0.6, 1.2], treeGap: [0.4, 1.4] },
+        { kind: 'skyline', factor: 0.38, base: 0.6, color: '#7393b2', h: [1.4, 3], w: [1.6, 3], gap: [0.4, 1.6], tanks: true, windows: { color: 'rgba(250, 252, 255, 0.6)', off: 'rgba(30, 50, 80, 0.25)', lit: 0.8, dark: 0.35 }, detail: true },
+      ],
+      foreground: { kinds: ['bush', 'bollard', 'rail'], color: '#243040', factor: 1.35, gap: [5, 10] },
+    },
+    ground: { fill: '#9b9488', top: '#6c6862', topH: 0.14, texture: 'concrete', topTexture: 'tar' },
+    solids: {
+      box: { fill: '#d8cfc0', edge: '#9b8f7c', pattern: 'courses', texture: 'concrete' },
+      roof: { fill: '#b3aa9c', edge: '#7b7262', pattern: 'courses', texture: 'concrete' },
+      wall: { fill: '#d8cfc0', edge: '#9b8f7c', pattern: 'courses', texture: 'concrete' },
+      floor: { fill: '#c8c2b6', edge: '#7a7468', pattern: 'girder', texture: 'metal' },
+      desk: { fill: '#e8e2d6', edge: '#8a8272', pattern: 'courses', texture: 'concrete' },
+      balcony: { fill: '#c4cad4', edge: '#5d6371', pattern: 'slats', texture: 'metal' },
+    },
+    building: { facade: '#d8cfc0', trim: '#9b8f7c', pane: '#86acd0', lit: '#fff2cc', back: '#f3ede2', floor: '#cfc6b4', light: '#fffbea', prop: '#5f9a5a', propEdge: '#2f5a2c', glass: 'rgba(200, 235, 255, 0.34)', glassEdge: 'rgba(245, 252, 255, 0.95)' },
+    crate: { fill: '#c9a46a', edge: '#7a5d34' },
+    fence: '#7b7262',
+    pit: '#1d1b18',
+  },
+
+  // Late at night downtown: dark towers with lit offices, wet roofs, the night shift's lamps.
+  nightshift: {
+    sky: ['#060a1c', '#23305c'],
+    scene: {
+      seed: 919,
+      sky: { stops: [[0, '#050818'], [0.55, '#111b40'], [1, '#2a3a6c']], glow: { x: 0.2, y: 0.16, r: 0.04, color: '#f2efdc', halo: 'rgba(200, 210, 255, 0.22)' }, stars: 110, aircraft: 2 },
+      light: { dir: -1, tint: '#7f8fc4', grade: ['rgba(20, 30, 80, 0.10)', 'rgba(0, 0, 10, 0.22)'], outline: '#c9d6ff' },
+      weather: { kind: 'rain', count: 60, color: 'rgba(170, 190, 255, 0.32)' },
+      layers: [
+        { kind: 'skyline', factor: 0.06, base: 1.2, color: '#131b38', h: [4, 9], w: [1, 2], gap: [0, 0.3], windows: { color: 'rgba(255, 214, 120, 0.25)', lit: 0.5, dark: 0.7, w: 0.1, h: 0.16, dx: 0.26, dy: 0.34 } },
+        { kind: 'skyline', factor: 0.13, base: 1.0, color: '#0f1631', h: [3, 7], w: [1.2, 2.2], gap: [0, 0.5], aerials: 0.45, beacon: '#ff3b3b', windows: { color: 'rgba(255, 214, 120, 0.38)', lit: 0.6, dark: 0.6, blink: 0.04 } },
+        { kind: 'skyline', factor: 0.24, base: 0.9, color: '#0b1128', h: [2.4, 4.6], w: [1.4, 2.6], gap: [0.1, 0.8], tanks: true, beacon: '#ff3b3b', windows: { color: 'rgba(200, 230, 255, 0.4)', lit: 0.7, dark: 0.55, blink: 0.06 } },
+        { kind: 'skyline', factor: 0.38, base: 0.7, color: '#070b1c', h: [1.5, 3], w: [1.8, 3], gap: [0.4, 1.8], tanks: true, windows: { color: 'rgba(255, 224, 150, 0.55)', off: 'rgba(30, 40, 80, 0.4)', lit: 0.8, dark: 0.5, blink: 0.05 }, detail: true },
+      ],
+      foreground: { kinds: ['rail', 'vent'], color: '#04060e', factor: 1.35, gap: [5, 11] },
+    },
+    ground: { fill: '#262a38', top: '#3e4458', topH: 0.12, texture: 'concrete', topTexture: 'tar' },
+    solids: {
+      box: { fill: '#4b5670', edge: '#2f3850', pattern: 'courses', texture: 'concrete' },
+      roof: { fill: '#3e4458', edge: '#23283a', pattern: 'courses', texture: 'concrete' },
+      wall: { fill: '#4b5670', edge: '#2f3850', pattern: 'courses', texture: 'concrete' },
+      floor: { fill: '#545a6a', edge: '#30343f', pattern: 'courses', texture: 'concrete' },
+      desk: { fill: '#6c7488', edge: '#363c4c', pattern: 'slats', texture: 'metal' },
+      balcony: { fill: '#58607a', edge: '#343a4d', pattern: 'girder', texture: 'metal' },
+    },
+    building: { facade: '#4b5670', trim: '#2f3850', pane: '#1b2440', lit: '#ffd889', back: '#2e3550', floor: '#3a3f52', light: '#cfe6ff', prop: '#7fb2d9', propEdge: '#2d4a66', glass: 'rgba(170, 200, 255, 0.30)', glassEdge: 'rgba(210, 230, 255, 0.85)' },
+    crate: { fill: '#8a7a5a', edge: '#4d4330' },
+    fence: '#58607a',
+    pit: '#03050d',
+  },
+
+  // A penthouse at dusk, high above the city: orange sky, long shadows, warm lamps inside.
+  penthouse: {
+    sky: ['#2b2f6b', '#ffb37a'],
+    scene: {
+      seed: 1201,
+      sky: { stops: [[0, '#26286a'], [0.45, '#8a5a8f'], [0.8, '#ff9a6b'], [1, '#ffd29a']], glow: { x: 0.8, y: 0.62, r: 0.06, color: '#ffe2a8', halo: 'rgba(255, 170, 110, 0.45)' }, clouds: { count: 4, color: 'rgba(255, 190, 170, 0.55)', y: [0.15, 0.45], speed: 0.2, size: 2.2 }, stars: 30, aircraft: 1, birds: 2 },
+      light: { dir: 1, tint: '#ffb98a', grade: ['rgba(255, 150, 90, 0.08)', 'rgba(40, 20, 50, 0.16)'], outline: '#1d1a33' },
+      weather: { kind: 'haze', count: 6, color: 'rgba(255, 210, 170, 0.10)' },
+      layers: [
+        { kind: 'skyline', factor: 0.05, base: 0.0, color: '#7a5a86', h: [3, 8], w: [1, 2], gap: [0, 0.4], setback: 0.3, windows: { color: 'rgba(255, 220, 160, 0.3)', lit: 0.5, dark: 0.6, w: 0.1, h: 0.16, dx: 0.26, dy: 0.34 } },
+        { kind: 'skyline', factor: 0.12, base: 0.0, color: '#5f4672', h: [2.6, 6.5], w: [1.2, 2.2], gap: [0, 0.5], aerials: 0.4, beacon: '#ff3b3b', windows: { color: 'rgba(255, 214, 140, 0.4)', lit: 0.6, dark: 0.55, blink: 0.03 } },
+        { kind: 'skyline', factor: 0.22, base: 0.0, color: '#4a375d', h: [2, 4.4], w: [1.4, 2.6], gap: [0.1, 0.8], tanks: true, windows: { color: 'rgba(255, 220, 150, 0.5)', lit: 0.7, dark: 0.5 } },
+        { kind: 'skyline', factor: 0.34, base: 0.0, color: '#33264a', h: [1.2, 3], w: [1.8, 3], gap: [0.4, 1.8], tanks: true, aerials: 0.3, windows: { color: 'rgba(255, 224, 150, 0.6)', off: 'rgba(40, 30, 60, 0.4)', lit: 0.8, dark: 0.45, blink: 0.04 }, detail: true },
+      ],
+      foreground: { kinds: ['rail', 'vent'], color: '#1a1326', factor: 1.35, gap: [5, 11] },
+    },
+    ground: { fill: '#6e6070', top: '#4a4050', topH: 0.12, texture: 'concrete', topTexture: 'tar' },
+    solids: {
+      box: { fill: '#cdbfae', edge: '#8f7d68', pattern: 'courses', texture: 'concrete' },
+      roof: { fill: '#a39686', edge: '#6a5d4e', pattern: 'courses', texture: 'concrete' },
+      wall: { fill: '#d9c9b3', edge: '#a08a6e', pattern: 'courses', texture: 'concrete' },
+      floor: { fill: '#9a7b5c', edge: '#5e4630', pattern: 'planks', texture: 'wood' },
+      desk: { fill: '#8a6a4a', edge: '#4e3824', pattern: 'planks', texture: 'wood' },
+      balcony: { fill: '#c9cdd6', edge: '#5d6371', pattern: 'slats', texture: 'metal' },
+    },
+    building: { facade: '#d9c9b3', trim: '#a08a6e', pane: '#5a4f78', lit: '#ffd690', back: '#f1e2cc', floor: '#9a7b5c', light: '#ffe7b0', prop: '#a94f4f', propEdge: '#5c2626', glass: 'rgba(255, 220, 200, 0.30)', glassEdge: 'rgba(255, 240, 225, 0.9)' },
+    crate: { fill: '#b89a6a', edge: '#6a5434' },
+    fence: '#6a5d4e',
+    pit: '#120d1a',
+  },
 };
 
 // Colours shared by every theme.

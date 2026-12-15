@@ -30,13 +30,14 @@ const progressWith = stars => {   // every level given, by id, the stars listed
 
 // ── World data ───────────────────────────────────────────────────────────────
 test('two worlds: World 1 is the five Phase 4 levels, World 2 five new ones behind 10 stars', () => {
-  assert.deepEqual(WORLDS.map(w => [w.id, w.levels.length, w.stars]), [[1, 5, 0], [2, 5, 10]]);
+  // (Phase 8 added World 3 after them: stick-the-landing-world3.test.mjs)
+  assert.deepEqual(WORLDS.slice(0, 2).map(w => [w.id, w.levels.length, w.stars]), [[1, 5, 0], [2, 5, 10]]);
   assert.equal(WORLDS[0].levels, LEVELS);
   assert.equal(WORLDS[1].levels, WORLD2);
-  assert.deepEqual(CAMPAIGN, [...LEVELS, ...WORLD2]);
+  assert.deepEqual(CAMPAIGN.slice(0, 10), [...LEVELS, ...WORLD2]);
   assert.deepEqual(LEVELS.map(l => l.id), ['yard', 'rooftops', 'site', 'harbour', 'night']);
   assert.deepEqual(WORLD2.map(l => l.id), ['park', 'quarry', 'moon', 'bigtop', 'summit']);
-  assert.equal(new Set(CAMPAIGN.map(l => l.id)).size, 10);
+  assert.equal(new Set(CAMPAIGN.map(l => l.id)).size, CAMPAIGN.length);
   for (const l of WORLD2) assert.equal(worldOf(l).id, 2);
   assert.equal(campaignIndex('park'), 5);
   assert.equal(campaignIndex('nope'), -1);

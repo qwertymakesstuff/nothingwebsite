@@ -24,7 +24,8 @@ import { WINDOWS } from './windows.js';
 import { GRADE_LABEL } from './scoring.js';
 import { flipsWord } from './levels.js';
 // Phase 7
-import { Recorder, Replay, autoReplayWanted, REPLAY_LEAD } from './replay.js';
+import { breakFromRecord } from './buildings.js';
+import { Recorder, Replay, autoReplayWanted, isSetpiece, REPLAY_LEAD } from './replay.js';
 
 const storage = defaultStorage();
 const canvas = document.getElementById('view');
@@ -333,6 +334,7 @@ function playEvent(e) {
     case 'takeoff': audio.play('takeoff'); if (e.source === 'trampoline') audio.play('boing'); break;
     case 'touchdown': audio.play(e.grade === 'fail' ? 'impact' : 'land', e.grade === 'fail' ? { speed: e.impact } : { impact: e.impact, grade: e.grade }); break;
     case 'impact': audio.play('impact', e); break;
+    case 'glass': audio.play('shatter', { speed: Math.hypot(e.vx, e.vy) }); break;
     case 'fail': audio.play(e.reason === 'pit' ? ((THEMES[game.level.theme] || THEMES.yard).water ? 'splash' : 'fall') : 'wipeout'); break;
     case 'short': audio.play('short'); break;
     case 'outside': audio.play('miss'); break;
@@ -401,9 +403,11 @@ for (const picker of document.querySelectorAll('.outfit-picker')) {
 // lives and saves were all decided before it started. Tap, click or any key skips it.
 function startReplay(f) {
   if (!f || f.takeoff === null) return false;
-  const seg = recorder.segment(f.takeoff, f.touchdown ?? f.end ?? game.tick);   // take-off to landing
+  // take-off to landing; a setpiece (Phase 8) from the run-up, with the path camera
+  const path = isSetpiece(game.objective);
+  const seg = recorder.segment(f.takeoff, f.touchdown ?? f.end ?? game.tick, path);
   if (!seg) return false;
-  replay = new Replay(recorder, seg, { touchdownTick: f.touchdown, reduced });
+  replay = new Replay(recorder, seg, { touchdownTick: f.touchdown, takeoffTick: f.takeoff, reduced, path });
   replay.impact = f.impact;
   renderer.replay = replay;
   hud.replayBadge(true);
@@ -523,6 +527,12 @@ function frame(now) {
   }
   if (running && replay) {
     replay.update(dt);
+    // the shatter again when the play head crosses a break (the shards come from render.js)
+    for (const g of replay.glassCrossed()) {
+      const i = game.panes.findIndex((_, k) => g.bits & (1 << k));
+      const b = i >= 0 ? breakFromRecord(recorder, g.index, game.panes[i].getUserData().def) : null;
+      audio.play('shatter', { speed: b ? Math.hypot(b.vx, b.vy) : 5 });
+    }
     if (replay.done) endReplay();
   } else if (running) {
     // Slow motion (practice) feeds the clock half the real time: the ticks themselves are the same.

@@ -10,6 +10,8 @@
 // `aspect` is the width / height of the area the world is drawn in: the canvas below the HUD band
 // (the HUD sits above the play area in portrait, so it never covers the spawn or the zone).
 
+import { zoneInside } from './buildings.js';
+
 export const PORTRAIT_MIN_W = 7;     // m
 export const FRAME_MARGIN = 0.6;     // m on every side of the spawn-and-zone box
 export const PLAYER_W = 0.5;         // m either side of the spawn x (arms and feet)
@@ -17,6 +19,9 @@ export const PLAYER_TOP = 1.9;       // m above the spawn surface (the standing 
 export const GROUND_BELOW = 1.2;     // m of ground (or pit) shown under the lowest of spawn and zone
 
 // The box the spawn and the zone (over its whole path) take up: { minX, maxX, minY, maxY }.
+// Phase 8: when the zone is inside a building (level.buildings), the box also reaches up to that
+// building's roof, so the ceiling and any skylight above the landing are in the frame. Levels
+// without buildings frame exactly as before.
 export function objectiveBox(level, o) {
   const s = o.spawn, z = o.finish;
   let zx0 = z.x, zx1 = z.x + z.w, zy0 = z.y, zy1 = z.y + z.h;
@@ -26,9 +31,11 @@ export function objectiveBox(level, o) {
     zx0 = Math.min(zx0, zx0 + dx); zx1 = Math.max(zx1, zx1 + dx);
     zy0 = Math.min(zy0, zy0 + dy); zy1 = Math.max(zy1, zy1 + dy);
   }
+  let roofY = -Infinity;
+  for (const bd of level.buildings || []) if (zoneInside(bd, z)) roofY = Math.max(roofY, bd.roof + bd.t);
   return {
     minX: Math.min(s.x - PLAYER_W, zx0), maxX: Math.max(s.x + PLAYER_W, zx1),
-    minY: Math.min(s.y, zy0), maxY: Math.max(s.y + PLAYER_TOP, zy1),
+    minY: Math.min(s.y, zy0), maxY: Math.max(s.y + PLAYER_TOP, zy1, roofY),
   };
 }
 

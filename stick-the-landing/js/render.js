@@ -10,6 +10,11 @@
 // Draw order: sky and parallax layers -> pits, zone fill, terrain, platforms, crates -> the
 // light's grade wash (High) -> zone lines and flag, motion trail, player, effects -> weather ->
 // foreground silhouettes (faded near the player, the spawn, the zone and the pits).
+//
+// Phase 8 (buildings.js): a building's room (back wall, lamps, furniture) is drawn after the pits,
+// behind the terrain; after the crates come the facades (at their fade opacity), the panes (whole
+// or broken) and the shards. Glass and shards are drawn from the game (live) or from the replay
+// frame's pane bits and the recorded breaks, so a replay shows exactly what happened.
 
 import { VIEW_W, VIEW_H, CAMERA_OFFSET_Y } from './config.js';
 import { CAMERA_SMOOTH_X, CAMERA_SMOOTH_Y } from './tuning.js';
@@ -19,6 +24,7 @@ import { OUTFITS } from './outfits.js';
 import { portraitFrame, portraitCameraY } from './framing.js';
 import { Scenery, mix } from './scenery.js';
 import { Effects, HARD_LANDING } from './effects.js';
+import { drawInterior, drawFacade, drawPane, drawBrokenPane, drawShards, shardsAt, breakFromRecord, fadeTarget, easeFade, SHARDS } from './buildings.js';
 
 // The skin is the same in every outfit; the rest comes from the outfit (outfits.js, Phase 6).
 const SKIN = { skin: '#f2c6a0', skinDark: '#d9a47c', sole: '#30333a' };
@@ -47,6 +53,7 @@ function interp(body, alpha) {
 
 // Looks for World 2's pieces in themes that do not set their own (solids.trampoline / mover).
 const TRAMPOLINE_LOOK = { fill: '#cfd6e3', edge: '#3d4b66', bed: '#1d2333' };
+const BUILDING_LOOK = { facade: '#c9d3df', trim: '#8e9cb0', pane: '#7fa6c9', lit: '#fff1c8', back: '#efe6d6', floor: '#b79f80', light: '#fff6dc', prop: '#d86a4a', propEdge: '#7a3524', glass: 'rgba(190, 225, 255, 0.38)', glassEdge: 'rgba(240, 250, 255, 0.9)' };
 const PLATFORM_LOOK = { fill: '#7f8aa0', edge: '#4c5568', pattern: 'girder', stripe: '#ffd23f' };
 
 // an offscreen canvas for the caches
@@ -81,6 +88,12 @@ export class Renderer {
     this.frame = null;
     this.frameKey = null;
     this.cy = 0;           // canvas y of the camera's centre
+    // Phase 8: facade opacities by level and building id, the breaks of the current spawn (live)
+    // and of the replay playing
+    this.fades = new Map();
+    this.breaks = [];
+    this.breakPlayer = null;
+    this.replayBreaks = null;
   }
 
   // Colours only: the outfit's palette for the player.
@@ -212,10 +225,14 @@ export class Renderer {
     ctx.save();
     world();
     this.drawPits(game);
+    const buildings = game.level.buildings || [];
+    if (buildings.length) this.updateFades(game, alpha, dt, buildings);
+    for (const b of buildings) drawInterior(ctx, b, this.buildingLook, this.high);
     this.drawZoneBack(game);
     this.drawLevel(game);
     this.drawPlatforms(game, alpha);
     game.crates.forEach((c, i) => { if (this.pose ? this.pose.crates[i].active : c.isActive()) this.drawCrate(c, alpha, 'c' + i); });
+    if (buildings.length || game.panes?.length) this.drawBuildings(game, alpha, buildings);
     const grade = this.theme.scene?.light?.grade;
     if (this.high && grade) { // the light's colour wash over the scene (not the zone or the player)
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -238,6 +255,72 @@ export class Renderer {
     this.scenery.drawWeather(ctx, v, dt);
     this.scenery.drawFront(ctx, v, this.protectRects(game, alpha));
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+  }
+
+  // ── Phase 8: buildings and glass ───────────────────────────────────────────────
+  get buildingLook() { return this.theme.building || BUILDING_LOOK; }
+
+  // Each facade eases towards its target (buildings.js): see-through while the zone or the player
+  // is inside. The player is the replay frame's during a replay.
+  updateFades(game, alpha, dt, buildings) {
+    const torso = this.pose ? this.pose.parts.LowerTorso : interp(game.player.body.parts.LowerTorso, alpha);
+    const z = this.zoneOf(game);
+    for (const b of buildings) {
+      const key = `${game.level.id}|${b.id}`;
+      this.fades.set(key, easeFade(this.fades.get(key) ?? 1, fadeTarget(b, z, torso), dt));
+    }
+  }
+  fadeOf(game, b) { return this.fades.get(`${game.level.id}|${b.id}`) ?? 1; }
+
+  // A glass event (live): the break as recorded, for the shards. Cleared at the next spawn.
+  addBreak(game, e) {
+    if (this.breakPlayer !== game.player) { this.breaks = []; this.breakPlayer = game.player; }
+    const i = this.recorder ? this.recorder.indexOf(e.tick) : -1;
+    const pane = game.panes.find(p => p.getUserData().def.id === e.id)?.getUserData().def;
+    if (!pane) return;
+    const brk = i >= 0 ? breakFromRecord(this.recorder, i, pane) : { id: pane.id, tick: e.tick, pane, x: e.x, y: e.y, vx: e.vx, vy: e.vy };
+    this.breaks.push(brk);
+  }
+
+  // The breaks inside the replay's stretch (from the recorded pane bits), once per replay.
+  breaksOfReplay(game) {
+    const r = this.replay;
+    if (this.replayBreaks?.replay === r) return this.replayBreaks.list;
+    const list = [], rec = r.rec;
+    for (let i = r.from + 1; i <= r.to; i++) {
+      const bits = rec.glassAt(i) & ~rec.glassAt(i - 1);
+      if (!bits) continue;
+      game.panes.forEach((p, k) => { if (bits & (1 << k)) list.push(breakFromRecord(rec, i, p.getUserData().def)); });
+    }
+    this.replayBreaks = { replay: r, list };
+    return list;
+  }
+
+  // Facades, panes and shards. Pane state: the game's (live) or the replay frame's bits.
+  drawBuildings(game, alpha, buildings) {
+    const { ctx } = this, look = this.buildingLook;
+    for (const b of buildings) drawFacade(ctx, b, look, this.fadeOf(game, b), this.high);
+    let breaks, now;
+    if (this.pose) {
+      breaks = this.breaksOfReplay(game);
+      const pos = this.replay.pos, i = Math.floor(pos);
+      now = this.replay.rec.tick(i) + (pos - i);
+    } else {
+      if (this.breakPlayer !== game.player) { this.breaks = []; this.breakPlayer = game.player; }
+      breaks = this.breaks;
+      now = game.tick - 1 + alpha;    // between the last two ticks, like the bodies
+    }
+    game.panes.forEach((p, k) => {
+      const def = p.getUserData().def;
+      const broken = this.pose ? !!(this.pose.glass & (1 << k)) : game.paneBroken(k);
+      (broken ? drawBrokenPane : drawPane)(ctx, def, look);
+    });
+    const n = this.high ? SHARDS.high : SHARDS.low;
+    for (const brk of breaks) {
+      const age = (now - brk.tick) / 60;
+      if (age < 0) continue;
+      drawShards(ctx, shardsAt(game.level, brk, age, n), look, { x: brk.x, y: brk.y, age });
+    }
   }
 
   // Screen rectangles the foreground must never cover: the player, the spawn mark, the finish zone
@@ -273,6 +356,7 @@ export class Renderer {
   // ── Effects (Phase 7): fed the game's events by main.js; they read positions only ──
   onEvent(game, e) {
     const parts = game.player.body.parts;
+    if (e.type === 'glass') { this.addBreak(game, e); return; }
     const pt = name => { const p = parts[name].getPosition(); return { x: p.x, y: p.y }; };
     if (e.type === 'touchdown') {
       this.landingDust(game, { FootL: pt('FootL'), FootR: pt('FootR') }, e.impact);
@@ -331,7 +415,7 @@ export class Renderer {
     const { ctx, theme } = this;
     const level = game.level, b = level.bounds;
     for (const t of level.terrain) {
-      if (t.kind === 'ground') { this.drawGround(t, b); continue; }
+      if (t.kind === 'ground') { this.drawGround(t, b, t.building ? this.buildingLook : null); continue; }
       if (t.kind === 'trampoline') { this.drawTrampoline(t, game); continue; }
       const st = theme.solids[t.kind] || theme.solids.box;
       if (t.points) {
@@ -366,10 +450,11 @@ export class Renderer {
 
   // Ground: filled down out of view, so gaps between ground pieces read as pits. Pieces that
   // reach a boundary carry on past it.
-  drawGround(t, b) {
+  // inside: a building's floor slab (Phase 8): the room's floor colour on top
+  drawGround(t, b, inside = null) {
     const { ctx, theme } = this;
     const x0 = t.x <= b.minX + 1e-6 ? t.x - 30 : t.x, x1 = t.x + t.w >= b.maxX - 1e-6 ? t.x + t.w + 30 : t.x + t.w;
-    const top = t.y + t.h, G = theme.ground;
+    const top = t.y + t.h, G = inside ? { ...theme.ground, top: inside.floor, topTexture: 'wood', topH: 0.14 } : theme.ground;
     ctx.fillStyle = this.scenery.pattern(ctx, G.texture, G.fill) || G.fill;
     ctx.fillRect(x0, top - 60, x1 - x0, 60);
     if (this.high) { // the soil darkens just under the top strip

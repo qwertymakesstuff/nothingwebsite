@@ -62,9 +62,9 @@ test('every theme has a layered scene: 4-6 layers far to near, known kinds, capp
     assert.ok(sc.light && [-1, 1].includes(sc.light.dir) && sc.light.outline, `${key}: light`);
     for (const k of [t.ground.texture, t.ground.topTexture, ...Object.values(t.solids).map(s => s.texture)]) assert.ok(TEXTURES[k], `${key}: texture ${k}`);
   }
-  // all 10 levels use a theme with a scene
+  // all 15 levels (World 3 since Phase 8) use a theme with a scene
   for (const l of CAMPAIGN) assert.ok(THEMES[l.theme].scene, l.id);
-  assert.equal(CAMPAIGN.length, 10);
+  assert.equal(CAMPAIGN.length, 15);
 });
 
 test('scene generation is seeded: the same scene on every visit, a different one per theme', () => {
@@ -248,8 +248,8 @@ test('the simulation never imports the renderer, the scenery, the effects or the
   const rsrc = readFileSync(new URL('replay.js', dir), 'utf8');
   const cap = rsrc.slice(rsrc.indexOf('  capture(game) {'), rsrc.indexOf('\n  }\n', rsrc.indexOf('  capture(game) {')));
   assert.doesNotMatch(cap, /\.set[A-Z]\w*\(|applyForce|applyTorque|\.step\(/);
-  // and no existing objective asks for a replay: the flag is for Phase 8 setpieces
-  for (const l of CAMPAIGN) for (const o of l.objectives) assert.equal(o.replay, undefined, `${l.id}: ${o.name}`);
+  // and no World 1-2 objective asks for a replay: the flag is for the Phase 8 setpieces (World 3)
+  for (const l of CAMPAIGN.slice(0, 10)) for (const o of l.objectives) assert.equal(o.replay, undefined, `${l.id}: ${o.name}`);
 });
 
 // ── 5. Replay triggers ────────────────────────────────────────────────────────

@@ -9,6 +9,8 @@
 //   terrain   static pieces: boxes { x, y, w, h, kind } with x, y the bottom-left corner, or
 //             convex polygons { points: [[x, y], ...] (counter-clockwise), kind }.
 //             `kind` only picks the look (see themes.js). Any gap in the ground is a pit.
+//             Phase 8: `ceiling: true` marks a piece as overhead (solid, a head hit is a crash,
+//             but never a surface: surfaceY skips it). See world3.js for buildings and glass.
 //   crates    loose boxes { x, y, size } (x = centre, y = bottom); all reset on every respawn
 //   objectives, in order:
 //     name, spawn { x, y } (y = the surface under the feet), facing (-1 = facing left, so a
@@ -195,9 +197,15 @@ export const LEVELS = [
 
 // Height of the highest terrain surface under x (the top of a box, or the top edge of a
 // polygon), or null over a pit. `below` ignores surfaces above that height.
+// Ceilings (Phase 8: terrain with `ceiling: true`, a roof or the underside of a storey) are not
+// the ground under anything inside: an open query (no `below`) skips them, so the floor of a room
+// is found, never its roof. A query from a point (`below` = that point's height, as for the ground
+// under a spawn) counts a ceiling only when the point is on or above its top: a player standing on
+// a roof stands on it, a player inside does not.
 export function surfaceY(level, x, below = Infinity) {
   let best = null;
   for (const t of level.terrain) {
+    if (t.ceiling && below === Infinity) continue;
     let top = null;
     if (!t.points) { if (x >= t.x && x <= t.x + t.w) top = t.y + t.h; }
     else {
