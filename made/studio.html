@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#090909" />
+  <meta name="robots" content="noindex,nofollow,noarchive" />
+  <title>game studio — missing.website</title>
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=4" />
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=1" />
+</head>
+<body>
+<div class="noise" aria-hidden="true"></div>
+<header class="topbar simple-topbar"><a class="wordmark" href="/">stalkr</a><nav aria-label="Primary navigation"><a href="/made/">made</a><a href="/blog-admin.html">blog studio</a></nav><a class="top-link" href="/made/">← shelf</a></header>
+<main class="studio-shell">
+
+  <!-- 1. sign in -->
+  <section class="panel admin-login" id="authPanel">
+    <p class="eyebrow">owner access</p>
+    <h1 class="blog-title">game studio</h1>
+    <p class="admin-help">Make a game here (or upload one you made elsewhere) and publish it to its own page, like <strong>missing.website/my-game</strong>. Publishing commits the files to <strong>qwertymakesstuff/nothingwebsite</strong>, so paste the same GitHub fine-grained token you use for the blog studio (Contents: read and write on that repository). It is kept only in this browser tab.</p>
+    <label class="field-label" for="githubToken">GitHub token</label>
+    <div class="token-row">
+      <input id="githubToken" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_..." />
+      <button id="verifyToken" type="button" class="editor-button">verify</button>
+    </div>
+    <p id="authStatus" class="editor-status" aria-live="polite"></p>
+  </section>
+
+  <!-- 2. your games -->
+  <section class="panel" id="gamesPanel" hidden>
+    <div class="composer-head">
+      <div><p class="eyebrow">your games</p><h2>published</h2></div>
+      <div class="row"><button id="newGameBtn" type="button" class="editor-button">+ new game</button><button id="logoutButton" class="text-button" type="button">forget token</button></div>
+    </div>
+    <div id="gamesList" class="studio-list"></div>
+    <p id="gamesStatus" class="editor-status" aria-live="polite"></p>
+  </section>
+
+  <!-- 3. the editor -->
+  <section class="panel" id="editorPanel" hidden>
+    <div class="composer-head">
+      <div><p class="eyebrow" id="editorEyebrow">new game</p><h2 id="editorTitle">make a game</h2></div>
+      <button id="closeEditor" class="text-button" type="button">close</button>
+    </div>
+
+    <div class="tabs" role="tablist">
+      <button class="tab active" type="button" data-mode="write" role="tab">write code</button>
+      <button class="tab" type="button" data-mode="upload" role="tab">upload files</button>
+    </div>
+
+    <div id="writePane">
+      <div class="row" style="margin-top:14px">
+        <select id="templateSelect" aria-label="Starter template"></select>
+        <button id="loadTemplate" type="button" class="editor-button secondary">start from this</button>
+        <span style="flex:1"></span>
+        <label class="inline"><input type="checkbox" id="autoRun" checked /> auto-run</label>
+        <button id="runBtn" type="button" class="editor-button">▶ run</button>
+      </div>
+      <div class="code-split">
+        <textarea id="code" class="code-area" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Game code (one HTML file)"></textarea>
+        <div class="preview-col">
+          <iframe id="preview" class="preview-frame" title="Game preview" sandbox="allow-scripts allow-pointer-lock allow-modals"></iframe>
+          <div class="row">
+            <button id="grabCover" type="button" class="editor-button secondary">📷 use this frame as the cover</button>
+          </div>
+          <p class="hint-line">your whole game lives in one HTML file (HTML, CSS and JavaScript together). tab indents · ctrl/⌘+enter runs · ctrl/⌘+s saves a draft. drafts are kept in this browser automatically.</p>
+          <label class="field-label" for="extraFiles">files beside your code</label>
+          <label class="file-picker" for="extraFiles"><span>+ add images, sounds, fonts…</span><small>they go next to index.html, so use them as "sprite.png" in your code</small></label>
+          <input id="extraFiles" type="file" multiple hidden />
+          <div id="extraList" class="file-list"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="uploadPane" hidden>
+      <div class="drop-zone" id="dropZone">
+        <p>drop a <strong>.zip</strong>, an <strong>.html</strong> file, or a whole folder here</p>
+        <div class="row" style="justify-content:center">
+          <label class="editor-button secondary" for="uploadFiles">choose files or a zip</label>
+          <label class="editor-button secondary" for="uploadFolder">choose a folder</label>
+        </div>
+        <input id="uploadFiles" type="file" multiple hidden />
+        <input id="uploadFolder" type="file" webkitdirectory multiple hidden />
+        <p class="hint-line">works with anything that runs in a browser: plain HTML/JS, or a web export from Godot, Unity (WebGL, uncompressed or gzip off), GameMaker, Construct, PICO-8, Twine…</p>
+      </div>
+      <div id="uploadSummary"></div>
+      <label class="field-label" for="entrySelect">page that starts the game</label>
+      <select id="entrySelect"></select>
+      <div id="uploadList" class="file-list"></div>
+    </div>
+
+    <h3 class="field-label" style="margin-top:34px;font-size:.9rem;color:var(--text)">the game's page</h3>
+    <div class="form-grid">
+      <div>
+        <label class="field-label" for="title">title</label>
+        <input id="title" class="editor-input" type="text" maxlength="80" placeholder="My Game" />
+      </div>
+      <div>
+        <label class="field-label" for="slug">address</label>
+        <div class="slug-row"><span>missing.website/</span><input id="slug" class="editor-input" type="text" maxlength="48" placeholder="my-game" autocapitalize="off" spellcheck="false" /></div>
+        <p id="slugHint" class="hint-line"></p>
+      </div>
+      <div class="full">
+        <label class="field-label" for="tagline">short description</label>
+        <input id="tagline" class="editor-input" type="text" maxlength="140" placeholder="one line that sells it" />
+      </div>
+      <div class="full">
+        <label class="field-label" for="description">about the game</label>
+        <textarea id="description" class="editor-textarea" rows="6" placeholder="what it is, how to win, anything else"></textarea>
+      </div>
+      <div>
+        <label class="field-label" for="controls">controls</label>
+        <textarea id="controls" class="editor-textarea" rows="3" style="min-height:90px" placeholder="arrows to move, space to jump"></textarea>
+      </div>
+      <div>
+        <label class="field-label" for="tags">tags</label>
+        <input id="tags" class="editor-input" type="text" placeholder="arcade, puzzle, short" />
+        <p class="hint-line">separate with commas</p>
+      </div>
+      <div>
+        <label class="field-label">cover picture</label>
+        <div class="row">
+          <label class="editor-button secondary" for="coverFile">choose picture</label>
+          <button id="removeCover" type="button" class="text-button">remove</button>
+        </div>
+        <input id="coverFile" type="file" accept="image/*" hidden />
+        <div id="coverPreview" class="cover-preview"></div>
+        <p class="hint-line">shown on the shelf and behind the play button. 630 × 500 looks best.</p>
+      </div>
+      <div>
+        <label class="field-label">game size</label>
+        <div class="size-row"><input id="width" class="editor-input" type="number" min="160" max="3840" value="960" aria-label="width" /> × <input id="height" class="editor-input" type="number" min="120" max="2160" value="600" aria-label="height" /></div>
+        <p class="hint-line">the play area on the page keeps this shape and shrinks to fit small screens. there's always a fullscreen button.</p>
+        <label class="field-label">options</label>
+        <label class="inline row"><input type="checkbox" id="autoplay" /> start straight away (no "run game" button)</label>
+        <label class="inline row" style="margin-top:8px"><input type="checkbox" id="listed" checked /> show it on the /made shelf (untick to keep it unlisted: only people with the link find it)</label>
+      </div>
+    </div>
+
+    <div class="publish-bar">
+      <p id="publishStatus" class="editor-status" aria-live="polite" style="margin:0;flex:1"></p>
+      <div class="row">
+        <button id="saveDraft" type="button" class="editor-button secondary">save draft</button>
+        <button id="publishBtn" type="button" class="editor-button">publish</button>
+      </div>
+    </div>
+  </section>
+</main>
+<script src="/made/templates.js?v=1"></script>
+<script src="/made/zip.js?v=1"></script>
+<script src="/made/page-template.js?v=1"></script>
+<script src="/made/studio.js?v=1"></script>
+</body>
+</html>

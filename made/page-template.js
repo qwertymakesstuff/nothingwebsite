@@ -1,0 +1,72 @@
+// Builds the static page published at missing.website/<slug>/index.html for a game.
+(function () {
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function fmtDate(iso) {
+    const d = new Date(iso);
+    return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+  }
+
+  function buildGamePage(g) {
+    const w = Math.max(160, Number(g.width) || 960);
+    const h = Math.max(120, Number(g.height) || 600);
+    const v = encodeURIComponent(g.updated || '');
+    const cover = g.cover ? `/${g.slug}/${g.cover}?v=${v}` : '';
+    const entry = `/${g.slug}/${g.entry || 'play/index.html'}`;
+    const tags = (g.tags || []).map(t => `<a class="tag-chip" href="/made/?tag=${encodeURIComponent(t)}">${esc(t)}</a>`).join('');
+    const updated = g.updated && fmtDate(g.updated) !== fmtDate(g.published) ? `<div><dt>updated</dt><dd>${esc(fmtDate(g.updated))}</dd></div>` : '';
+    const robots = g.listed === false ? '\n  <meta name="robots" content="noindex" />' : '';
+
+    return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#090909" />${robots}
+  <!-- made with the missing.website studio (/made/studio.html); republish from there instead of editing by hand -->
+  <title>${esc(g.title)} — missing.website</title>
+  <meta name="description" content="${esc(g.tagline || g.title)}" />
+  <meta property="og:title" content="${esc(g.title)}" />
+  <meta property="og:description" content="${esc(g.tagline || '')}" />${cover ? `\n  <meta property="og:image" content="https://missing.website${esc(cover)}" />` : ''}
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=4" />
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=VT323&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=1" />
+</head>
+<body><div class="noise" aria-hidden="true"></div>
+<header class="topbar simple-topbar"><a class="wordmark" href="/">stalkr</a><nav aria-label="Primary navigation"><a href="/#about">about</a><a href="/made/">made</a><a href="/play/public/">play</a><a href="/apps/public/">apps</a><a href="/pages.html">all pages</a><a href="/blog.html">blog</a><a href="/#links">links</a></nav><a class="top-link" href="/made/">← all games</a></header>
+<main class="made-shell">
+  <section class="panel game-hero">
+    <div><p class="eyebrow">a game by stalkr</p><h1>${esc(g.title)}</h1>${g.tagline ? `<p>${esc(g.tagline)}</p>` : ''}</div>
+  </section>
+  <div class="game-stage-wrap" style="--w:${w};--h:${h}">
+    <div class="game-stage" id="stage" data-src="${esc(entry)}" data-autoplay="${g.autoplay ? 'true' : 'false'}">
+      <button class="stage-launch" id="launch" type="button"${cover ? ` style="--cover:url('${esc(cover)}')"` : ''}><span>▶ run game</span></button>
+    </div>
+    <div class="stage-bar">
+      <div class="left"><button class="stage-btn" id="fullscreenBtn" type="button">⛶ fullscreen</button><button class="stage-btn" id="reloadBtn" type="button">↻ restart</button></div>
+      <div class="right"><a class="stage-btn" href="${esc(entry)}" target="_blank" rel="noopener">open in its own tab ↗</a></div>
+    </div>
+  </div>
+  <section class="panel game-info">
+    <div>${g.description ? `<h2>about</h2><div class="game-desc">${esc(g.description)}</div>` : '<div class="game-desc">no description yet.</div>'}</div>
+    <dl class="game-meta">
+      ${g.controls ? `<div><dt>controls</dt><dd>${esc(g.controls)}</dd></div>` : ''}
+      <div><dt>published</dt><dd>${esc(fmtDate(g.published))}</dd></div>
+      ${updated}
+      ${tags ? `<div><dt>tags</dt><dd class="tag-row">${tags}</dd></div>` : ''}
+      <div><dt>made by</dt><dd><a href="/">stalkr</a></dd></div>
+    </dl>
+  </section>
+  <footer><span>missing.website/${esc(g.slug)}</span><span><a href="/made/">more games</a></span></footer>
+</main>
+<script src="/made/game-page.js?v=1"></script>
+</body>
+</html>
+`;
+  }
+
+  window.MadePage = { buildGamePage, esc };
+})();
