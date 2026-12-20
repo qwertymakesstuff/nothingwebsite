@@ -18,6 +18,12 @@
   let token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
   sessionStorage.removeItem(TOKEN_KEY);
 
+  // Address of a published file, for showing it inside the studio. GitHub Pages tells browsers to keep a
+  // "not found" for 4 hours, so the studio never asks for the exact address the public page uses: if it
+  // looked before the site was updated, the page would keep showing missing pictures.
+  const liveUrl = (slug, path, updated) => `/${slug}/${path}?v=${encodeURIComponent(updated || '')}&from=studio`;
+  let localCoverUrl = '';     // the cover picked in this session, shown until the site has it
+
   // ---------- state ----------
   let games = [];             // contents of made/games.json
   let rootNames = new Set();  // top-level names in the repo (for address clashes)
@@ -227,7 +233,7 @@
       row.className = 'studio-row';
       const thumb = document.createElement('div');
       thumb.className = 'thumb';
-      if (g.cover) thumb.style.backgroundImage = `url("/${g.slug}/${g.cover}?v=${encodeURIComponent(g.updated || '')}")`;
+      if (g.cover) thumb.style.backgroundImage = `url("${editing && editing.slug === g.slug && localCoverUrl ? localCoverUrl : liveUrl(g.slug, g.cover, g.updated)}")`;
       const info = document.createElement('div');
       const name = document.createElement('strong');
       name.textContent = g.title;
@@ -319,7 +325,7 @@
     $('width').value = 960; $('height').value = 600;
     $('autoplay').checked = false; $('listed').checked = true;
     $('code').value = '';
-    extras = []; uploads = []; cover = null; coverRemoved = false;
+    extras = []; uploads = []; cover = null; coverRemoved = false; localCoverUrl = '';
     downloads = []; shots = [];
     $('linkUrl').value = ''; $('linkLabel').value = '';
     renderDownloads(); renderShots();
@@ -648,7 +654,7 @@
   function renderCover() {
     const box = $('coverPreview');
     if (cover) box.style.backgroundImage = `url("${cover.url}")`;
-    else if (editing && editing.cover && !coverRemoved) box.style.backgroundImage = `url("/${editing.slug}/${editing.cover}?v=${encodeURIComponent(editing.updated || '')}")`;
+    else if (editing && editing.cover && !coverRemoved) box.style.backgroundImage = `url("${localCoverUrl || liveUrl(editing.slug, editing.cover, editing.updated)}")`;
     else box.style.backgroundImage = '';
   }
   $('coverFile').addEventListener('change', async e => {
@@ -740,7 +746,7 @@
     shots.forEach(sh => {
       const t = document.createElement('div');
       t.className = 'shot-thumb';
-      t.style.backgroundImage = `url("${sh.url || `/${editing.slug}/${sh.path}`}")`;
+      t.style.backgroundImage = `url("${sh.url || liveUrl(editing.slug, sh.path, editing.updated)}")`;
       const rm = document.createElement('button');
       rm.type = 'button';
       rm.textContent = '✕';
@@ -902,9 +908,12 @@
       localStorage.removeItem(draftKey(slug));
       editing = meta;
       uploads = [];
+      if (cover) localCoverUrl = cover.url;
+      else if (!coverName) localCoverUrl = '';
       cover = null; coverRemoved = false;
       downloads = dlMeta.map(d => ({ ...d }));
-      shots = shotPaths.map(path => ({ path }));
+      const shotUrls = shots.map(sh => sh.url);   // keep showing the local copies of new screenshots
+      shots = shotPaths.map((path, i) => ({ path, url: shotUrls[i] }));
       renderDownloads(); renderShots();
       if (mode === 'write') extras = extras.map(x => ({ name: x.name, existing: true }));
       renderExtras();
@@ -915,18 +924,42 @@
       updateSlugHint();
       renderCover();
       renderList();
-      const st = $('publishStatus');
-      setStatus(st, 'published! GitHub Pages takes a minute or two to put it live: ', 'success');
-      const a = document.createElement('a');
-      a.href = `/${slug}/`;
-      a.target = '_blank';
-      a.textContent = `missing.website/${slug}/ ↗`;
-      st.append(a);
+      setStatus($('publishStatus'), 'published! waiting for GitHub Pages to put it live (usually a minute or two). the link shows up here when it is.', 'success');
+      waitUntilLive(slug, now);
     } catch (e) {
       status(e.message, 'error');
     } finally {
       busy = false;
       $('publishBtn').disabled = false;
+    }
+  }
+
+  // Checks the page every few seconds until GitHub Pages serves this exact version, then gives the link.
+  // Opening the page sooner would show "not found", and the browser would remember that for hours.
+  let liveCheck = 0;
+  async function waitUntilLive(slug, updated) {
+    const mine = ++liveCheck;
+    const started = Date.now();
+    while (mine === liveCheck && Date.now() - started < 10 * 60 * 1000) {
+      await new Promise(r => setTimeout(r, 6000));
+      if (mine !== liveCheck) return;
+      try {
+        const res = await fetch(`/${slug}/index.html?live-check=${Date.now()}`, { cache: 'no-store' });
+        if (res.ok && (await res.text()).includes(`content="${updated}"`)) {
+          if (!editing || editing.slug !== slug) return;
+          const st = $('publishStatus');
+          setStatus(st, "it's live: ", 'success');
+          const a = document.createElement('a');
+          a.href = `/${slug}/`;
+          a.target = '_blank';
+          a.textContent = `missing.website/${slug}/ ↗`;
+          st.append(a);
+          return;
+        }
+      } catch (e) { /* offline for a moment: keep trying */ }
+    }
+    if (mine === liveCheck && editing && editing.slug === slug) {
+      status("published, but GitHub Pages hasn't put it live after 10 minutes. it usually catches up; check the repository's Actions tab if it doesn't.");
     }
   }
 
