@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=4" />
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=VT323&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=2" />
+  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=3" />
 </head>
 <body>
 <div class="noise" aria-hidden="true"></div>
@@ -50,6 +50,7 @@
       <button class="tab active" type="button" data-mode="write" role="tab">write code</button>
       <button class="tab" type="button" data-mode="upload" role="tab">upload files</button>
       <button class="tab" type="button" data-mode="download" role="tab">download only</button>
+      <button class="tab" type="button" data-mode="none" role="tab">no build yet</button>
     </div>
 
     <div id="writePane">
@@ -100,6 +101,13 @@
       </div>
     </div>
 
+    <div id="nonePane" hidden>
+      <div class="drop-zone">
+        <p>publish the game's page <strong>before there's anything to play</strong>, so people can see it's coming.</p>
+        <p class="hint-line">it gets the cover, description, screenshots and status, with a "not out yet" box where the game will go. when the game is ready, edit it, pick one of the other tabs and add the build: the address stays the same.</p>
+      </div>
+    </div>
+
     <h3 class="field-label" style="margin-top:34px;font-size:.9rem;color:var(--text)">the game's page</h3>
     <div class="form-grid">
       <div>
@@ -129,6 +137,20 @@
         <p class="hint-line">separate with commas</p>
       </div>
       <div>
+        <label class="field-label" for="status">status</label>
+        <select id="status" style="width:100%">
+          <option value="completed">completed</option>
+          <option value="development">in development</option>
+          <option value="hiatus">on hiatus</option>
+          <option value="canceled">canceled</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label" for="expected">expected <span style="text-transform:none;letter-spacing:0">(optional)</span></label>
+        <input id="expected" class="editor-input" type="text" maxlength="60" placeholder="e.g. summer 2027, or v0.3 next month" />
+        <p class="hint-line">shown with the status while it isn't completed</p>
+      </div>
+      <div>
         <label class="field-label">cover picture</label>
         <div class="row">
           <label class="editor-button secondary" for="coverFile">choose picture</label>
@@ -138,7 +160,7 @@
         <div id="coverPreview" class="cover-preview"></div>
         <p class="hint-line">shown on the shelf and behind the play button. 630 × 500 looks best.</p>
       </div>
-      <div class="full">
+      <div class="full" id="downloadsField">
         <label class="field-label">downloads <span id="downloadsOptional">(optional: e.g. a desktop version of a browser game)</span></label>
         <div class="row">
           <label class="editor-button secondary" for="downloadFiles">+ add files</label>
@@ -179,7 +201,7 @@
 </main>
 <script src="/made/templates.js?v=1"></script>
 <script src="/made/zip.js?v=1"></script>
-<script src="/made/page-template.js?v=2"></script>
-<script src="/made/studio.js?v=2"></script>
+<script src="/made/page-template.js?v=3"></script>
+<script src="/made/studio.js?v=3"></script>
 </body>
 </html>
