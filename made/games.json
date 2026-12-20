@@ -1,1 +1,37 @@
-[]
+[
+  {
+    "slug": "workngeek",
+    "title": "WorknGeek",
+    "tagline": "You're a perfectly normal employee with a perfectly normal desk job, and a pocket that keeps buzzing for attention.",
+    "description": "WorkNGeek is a first-person stealth comedy about getting through the day without HR finding out what's going on in cubicle 16. Watch the patrols, time your hits between laps, keep the cloud under the partitions and look busy at your spreadsheet when footsteps come around the corner. Clock out, catch a movie at The Marquee, and do it all again tomorrow.\n\nHow to survive a shift\n\n1. Learn the rounds. Someone walks the cubicle rows, slowly and on a loop. Their head shows over the partitions. Yours doesn't, as long as you stay seated.\n\n2. Small hits only. A quick puff stays in your cubicle. A ten-second rip floats over the walls like a weather balloon.\n\n3. Look busy. Your desk is where you work, or where you look like you work. Wander off too long and people notice.\n\n4. Know your limits. Highs build slowly and stack. Chase one more blinker and you might end up sitting on the carpet, very still, for a while.\n\nAlso in the game\n\nA whole town split into Maple Court, Downtown and the Low End. A two-screen cinema with real showtimes. A phone with texts from your boss and your own music. 28 vapes, carts and disposables, from cheap nicotine sticks to the Golden Bloop. Smoke rings that hang in the air where you blew them. And a character creator, because everyone in the office is made the same way you are.",
+    "controls": "",
+    "tags": [
+      "smoke",
+      "simulator",
+      "work"
+    ],
+    "cover": "cover.png",
+    "width": 960,
+    "height": 600,
+    "autoplay": false,
+    "listed": true,
+    "kind": "none",
+    "status": "development",
+    "expected": "",
+    "entry": null,
+    "source": "none",
+    "downloads": [],
+    "screenshots": [
+      "shots/Screenshot-2026-12-20-145432.png",
+      "shots/Screenshot-2026-12-20-145448.png",
+      "shots/Screenshot-2026-12-20-145457.png",
+      "shots/Screenshot-2026-12-20-145545.png",
+      "shots/Screenshot-2026-12-20-145601.png",
+      "shots/Screenshot-2026-12-20-145627.png",
+      "shots/Screenshot-2026-12-20-145644.png",
+      "shots/Screenshot-2026-12-20-145702.png"
+    ],
+    "published": "2026-12-20T20:11:36.970Z",
+    "updated": "2026-12-20T20:11:36.970Z"
+  }
+]
