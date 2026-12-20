@@ -14,7 +14,9 @@
   const RESERVED = new Set(['made', 'assets', 'api', 'play', 'apps', 'music', 'tools', 'tests', 'worker', 'admin', 'index', 'static', 'cdn', 'www']);
 
   const $ = id => document.getElementById(id);
-  let token = sessionStorage.getItem(TOKEN_KEY) || '';
+  // remembered on this device until "forget token" is pressed (shared with the blog studio)
+  let token = localStorage.getItem(TOKEN_KEY) || sessionStorage.getItem(TOKEN_KEY) || '';
+  sessionStorage.removeItem(TOKEN_KEY);
 
   // ---------- state ----------
   let games = [];             // contents of made/games.json
@@ -76,7 +78,12 @@
 
   async function verifyToken() {
     if (!token) throw new Error('Enter your GitHub token first.');
-    const user = await gh('https://api.github.com/user').catch(() => { throw new Error('GitHub rejected that token.'); });
+    const user = await gh('https://api.github.com/user').catch(e => {
+      if (e.status) throw new Error('GitHub rejected that token.');
+      const err = new Error("couldn't reach GitHub. check your connection and try again.");
+      err.offline = true;   // keep the remembered token: it may be fine
+      throw err;
+    });
     if (user.login !== OWNER) throw new Error(`This studio only accepts the ${OWNER} GitHub account.`);
     const repo = await gh('').catch(() => { throw new Error('The token cannot read the website repository.'); });
     if (repo.permissions && !repo.permissions.push) throw new Error('The token can read the repository but not write to it.');
@@ -161,15 +168,17 @@
     $('verifyToken').disabled = true;
     try {
       await verifyToken();
-      sessionStorage.setItem(TOKEN_KEY, token);
+      localStorage.setItem(TOKEN_KEY, token);
       $('githubToken').value = '';
       $('authPanel').hidden = true;
       $('gamesPanel').hidden = false;
       setStatus($('authStatus'), '');
       await refreshList();
     } catch (e) {
-      token = '';
-      sessionStorage.removeItem(TOKEN_KEY);
+      if (!e.offline) {
+        token = '';
+        localStorage.removeItem(TOKEN_KEY);
+      }
       $('authPanel').hidden = false;
       $('gamesPanel').hidden = true;
       setStatus($('authStatus'), e.message, 'error');
@@ -181,11 +190,11 @@
   $('githubToken').addEventListener('keydown', e => { if (e.key === 'Enter') signIn(); });
   $('logoutButton').addEventListener('click', () => {
     token = '';
-    sessionStorage.removeItem(TOKEN_KEY);
+    localStorage.removeItem(TOKEN_KEY);
     $('gamesPanel').hidden = true;
     $('editorPanel').hidden = true;
     $('authPanel').hidden = false;
-    setStatus($('authStatus'), 'token forgotten from this tab.');
+    setStatus($('authStatus'), 'token forgotten on this device.');
   });
 
   // ---------- your games ----------

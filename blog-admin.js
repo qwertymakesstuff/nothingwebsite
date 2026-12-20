@@ -20,7 +20,9 @@ const publishStatus = document.getElementById('publishStatus');
 const previewPanel = document.getElementById('previewPanel');
 const previewMount = document.getElementById('previewMount');
 
-let token = sessionStorage.getItem('blogGithubToken') || '';
+// Remembered on this device until "forget token" is pressed (shared with the game studio at /made/studio.html).
+let token = localStorage.getItem('blogGithubToken') || sessionStorage.getItem('blogGithubToken') || '';
+sessionStorage.removeItem('blogGithubToken');
 
 function setStatus(el, text, kind = '') {
   el.textContent = text;
@@ -54,14 +56,14 @@ async function login() {
   verifyButton.disabled = true;
   try {
     await verifyCurrentToken();
-    sessionStorage.setItem('blogGithubToken', token);
+    localStorage.setItem('blogGithubToken', token);
     tokenInput.value = '';
     authPanel.hidden = true;
     composer.hidden = false;
     setStatus(authStatus, '');
   } catch (error) {
     token = '';
-    sessionStorage.removeItem('blogGithubToken');
+    localStorage.removeItem('blogGithubToken');
     setStatus(authStatus, error.message, 'error');
   } finally {
     verifyButton.disabled = false;
@@ -75,11 +77,11 @@ tokenInput.addEventListener('keydown', event => {
 
 logoutButton.addEventListener('click', () => {
   token = '';
-  sessionStorage.removeItem('blogGithubToken');
+  localStorage.removeItem('blogGithubToken');
   composer.hidden = true;
   previewPanel.hidden = true;
   authPanel.hidden = false;
-  setStatus(authStatus, 'token forgotten from this tab.');
+  setStatus(authStatus, 'token forgotten on this device.');
 });
 
 function fileKind(file) {
@@ -301,8 +303,10 @@ if (token) {
   verifyCurrentToken().then(() => {
     authPanel.hidden = true;
     composer.hidden = false;
-  }).catch(() => {
+  }).catch(error => {
+    // a network failure (TypeError) doesn't mean the token is bad, so keep it for next time
+    if (error instanceof TypeError) return;
     token = '';
-    sessionStorage.removeItem('blogGithubToken');
+    localStorage.removeItem('blogGithubToken');
   });
 }
