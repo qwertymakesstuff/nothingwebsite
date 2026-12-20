@@ -85,3 +85,27 @@
 .publish-bar{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-top:26px;padding-top:20px;border-top:1px solid var(--line-soft)}
 .danger{border-color:#8c4848!important;color:#d08e8e!important}
 @media(max-width:900px){.code-split,.form-grid{grid-template-columns:1fr}.code-area{min-height:380px}}
+
+/* downloads and screenshots */
+.download-panel{padding:clamp(20px,4vw,34px)}
+.download-panel h2{margin:0 0 14px;font-weight:400;font-size:1.2rem}
+.download-list{display:flex;flex-direction:column;border-top:1px solid var(--line-soft)}
+.download-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;padding:14px 4px;border-bottom:1px solid var(--line-soft)}
+.download-item strong{font-weight:400;display:block;font-size:1.05rem}
+.download-item small{color:var(--muted);font-size:.75rem}
+.download-btn{border:1px solid var(--accent);background:#171313;color:var(--text);text-decoration:none;padding:10px 16px;white-space:nowrap;font-size:.9rem}
+.download-btn:hover{background:#231c1c}
+.download-cover{width:min(100%,630px);aspect-ratio:315/250;background:#0b0b0b center/cover no-repeat;border:1px solid var(--line);margin:0 auto;display:grid;place-items:center;color:#4b4444;font:4rem/1 "VT323",monospace}
+.shots-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.shots-grid a{display:block;border:1px solid var(--line-soft);background:#050505}
+.shots-grid a:hover{border-color:var(--accent)}
+.shots-grid img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover}
+.made-card-plat{font-size:.7rem;color:var(--muted);letter-spacing:.04em}
+.download-edit-list{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.download-edit-row{display:grid;grid-template-columns:130px minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;align-items:center;border:1px solid var(--line-soft);padding:8px;font-size:.78rem}
+.download-edit-row .what{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.download-edit-row button{border:0;background:none;color:#d08e8e;font:inherit;cursor:pointer}
+.shot-edit-list{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.shot-thumb{position:relative;width:150px;aspect-ratio:16/10;background:#0b0b0b center/cover no-repeat;border:1px solid var(--line-soft)}
+.shot-thumb button{position:absolute;top:4px;right:4px;border:1px solid var(--line);background:rgba(0,0,0,.75);color:#d08e8e;font:inherit;font-size:.7rem;cursor:pointer;padding:2px 6px}
+@media(max-width:700px){.download-edit-row{grid-template-columns:1fr 1fr}.download-edit-row .what{grid-column:1/-1}}

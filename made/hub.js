@@ -21,6 +21,10 @@
     else cover.textContent = (g.title || '?').slice(0, 1).toUpperCase();
     const body = el('div', 'made-card-body');
     body.append(el('strong', '', g.title || g.slug));
+    const names = { windows: 'Windows', mac: 'macOS', linux: 'Linux', android: 'Android' };
+    const plats = [...new Set([...(g.kind === 'download' ? [] : ['▶ browser']), ...(g.downloads || []).map(d => names[d.platform]).filter(Boolean).map(n => '↓ ' + n)])];
+    if (plats.length) body.append(el('span', 'made-card-plat', plats.join(' · ')));
+    else if (g.kind === 'download') body.append(el('span', 'made-card-plat', '↓ download'));
     if (g.tagline) body.append(el('small', '', g.tagline));
     if (g.tags && g.tags.length) {
       const t = el('div', 'made-card-tags');
