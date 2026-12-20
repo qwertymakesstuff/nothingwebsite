@@ -290,13 +290,14 @@
       savedAt: new Date().toISOString(), mode, code: $('code').value,
       title: $('title').value, slug: $('slug').value, tagline: $('tagline').value,
       description: $('description').value, controls: $('controls').value, tags: $('tags').value,
-      width: $('width').value, height: $('height').value, autoplay: $('autoplay').checked, listed: $('listed').checked
+      width: $('width').value, height: $('height').value, autoplay: $('autoplay').checked, listed: $('listed').checked,
+      status: $('status').value, expected: $('expected').value
     };
   }
   function applyDraft(d) {
     setMode(d.mode || 'write');
     $('code').value = d.code || '';
-    ['title', 'slug', 'tagline', 'description', 'controls', 'tags', 'width', 'height'].forEach(k => { if (d[k] != null) $(k).value = d[k]; });
+    ['title', 'slug', 'tagline', 'description', 'controls', 'tags', 'width', 'height', 'status', 'expected'].forEach(k => { if (d[k] != null) $(k).value = d[k]; });
     $('autoplay').checked = !!d.autoplay;
     $('listed').checked = d.listed !== false;
   }
@@ -313,7 +314,8 @@
   function queueDraft() { dirty = true; clearTimeout(draftTimer); draftTimer = setTimeout(() => saveDraft(false), 800); }
 
   function resetForm() {
-    ['title', 'slug', 'tagline', 'description', 'controls', 'tags'].forEach(k => { $(k).value = ''; });
+    ['title', 'slug', 'tagline', 'description', 'controls', 'tags', 'expected'].forEach(k => { $(k).value = ''; });
+    $('status').value = 'completed';
     $('width').value = 960; $('height').value = 600;
     $('autoplay').checked = false; $('listed').checked = true;
     $('code').value = '';
@@ -356,7 +358,9 @@
     $('height').value = g.height || 600;
     $('autoplay').checked = !!g.autoplay;
     $('listed').checked = g.listed !== false;
-    setMode(g.source === 'upload' || g.source === 'download' ? g.source : 'write');
+    $('status').value = g.status || 'completed';
+    $('expected').value = g.expected || '';
+    setMode(['upload', 'download', 'none'].includes(g.source) ? g.source : 'write');
     downloads = (g.downloads || []).map(d => ({ ...d }));
     shots = (g.screenshots || []).map(path => ({ path }));
     renderDownloads(); renderShots();
@@ -369,7 +373,7 @@
       const head = await getHead();
       const files = await listSlugFiles(head.treeSha, g.slug);
       const playFiles = files.filter(p => p.startsWith(`${g.slug}/play/`)).map(p => p.slice(g.slug.length + 6));
-      if (g.source === 'download') {
+      if (g.source === 'download' || g.source === 'none') {
         // nothing to load: the downloads and screenshots are listed already
       } else if (g.source === 'upload') {
         renderUploads(playFiles);
@@ -401,7 +405,7 @@
   $('newGameBtn').addEventListener('click', () => openEditor(null));
   $('closeEditor').addEventListener('click', closeEditor);
   $('saveDraft').addEventListener('click', () => saveDraft(true));
-  ['title', 'slug', 'tagline', 'description', 'controls', 'tags', 'width', 'height', 'autoplay', 'listed', 'code']
+  ['title', 'slug', 'tagline', 'description', 'controls', 'tags', 'width', 'height', 'autoplay', 'listed', 'code', 'status', 'expected']
     .forEach(id => $(id).addEventListener('input', queueDraft));
 
   // ---------- tabs ----------
@@ -411,11 +415,18 @@
     $('writePane').hidden = m !== 'write';
     $('uploadPane').hidden = m !== 'upload';
     $('downloadPane').hidden = m !== 'download';
+    $('nonePane').hidden = m !== 'none';
+    $('downloadsField').hidden = m === 'none';
     $('grabCover').hidden = m !== 'write';
-    $('playOptions').hidden = m === 'download';
+    $('playOptions').hidden = m === 'download' || m === 'none';
     $('downloadsOptional').textContent = m === 'download' ? '(add at least one)' : '(optional: e.g. a desktop version of a browser game)';
   }
-  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { setMode(t.dataset.mode); queueDraft(); }));
+  document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+    setMode(t.dataset.mode);
+    // a game with nothing to play yet can't be finished
+    if (t.dataset.mode === 'none' && $('status').value === 'completed') $('status').value = 'development';
+    queueDraft();
+  }));
 
   // ---------- write mode: templates, editor, preview ----------
   MadeTemplates.forEach(t => {
@@ -816,7 +827,7 @@
           else keep.add(play(x.name));
         }
         entry = 'play/index.html';
-      } else if (mode === 'download') {
+      } else if (mode === 'download' || mode === 'none') {
         entry = null;              // no web version: anything left in play/ gets removed
       } else if (uploads.length) {
         uploads.forEach(f => writes.set(play(f.path), f.bytes));
@@ -838,7 +849,7 @@
       // downloads: new files go in <slug>/downloads/, links are stored as they are
       const takenDl = new Set(downloads.filter(d => d.path).map(d => d.path.split('/').pop().toLowerCase()));
       const dlMeta = [];
-      for (const d of downloads) {
+      for (const d of mode === 'none' ? [] : downloads) {
         const label = (d.label || '').trim() || platformName(d.platform);
         if (d.url) dlMeta.push({ label, platform: d.platform, url: d.url });
         else if (d.path) { keep.add(`${slug}/${d.path}`); dlMeta.push({ label, platform: d.platform, path: d.path, size: d.size }); }
@@ -869,7 +880,9 @@
         height: Math.round(Math.min(2160, Math.max(120, Number($('height').value) || 600))),
         autoplay: $('autoplay').checked,
         listed: $('listed').checked,
-        kind: mode === 'download' ? 'download' : 'web',
+        kind: mode === 'download' ? 'download' : mode === 'none' ? 'none' : 'web',
+        status: $('status').value,
+        expected: $('status').value === 'completed' ? '' : $('expected').value.trim(),
         entry, source,
         downloads: dlMeta,
         screenshots: shotPaths,

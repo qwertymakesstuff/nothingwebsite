@@ -100,6 +100,16 @@
 .shots-grid a{display:block;border:1px solid var(--line-soft);background:#050505}
 .shots-grid a:hover{border-color:var(--accent)}
 .shots-grid img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover}
+.status-badge{border:1px solid var(--line-soft);padding:5px 10px;font-size:.75rem;color:var(--muted);white-space:nowrap}
+.status-badge.status-completed{color:#8fb88f;border-color:#3f5a3f}
+.status-badge.status-development{color:#d8c48a;border-color:#6a5d38}
+.status-badge.status-hiatus{color:#9fb3cf;border-color:#3d4b60}
+.status-badge.status-canceled{color:#d08e8e;border-color:#6b3c3c}
+.coming-panel{padding:clamp(22px,4vw,38px);text-align:center}
+.coming-panel h2{margin:0 0 10px;font-weight:400;font-size:clamp(1.4rem,4vw,2rem)}
+.coming-panel p{margin:6px 0;color:var(--muted);line-height:1.6}
+.made-cover{position:relative}
+.made-cover .status-badge{position:absolute;top:8px;left:8px;background:rgba(8,8,8,.85);font:.68rem/1.2 "Special Elite",monospace;padding:4px 7px}
 .made-card-plat{font-size:.7rem;color:var(--muted);letter-spacing:.04em}
 .download-edit-list{display:flex;flex-direction:column;gap:6px;margin-top:12px}
 .download-edit-row{display:grid;grid-template-columns:130px minmax(0,1fr) minmax(0,1.2fr) auto;gap:8px;align-items:center;border:1px solid var(--line-soft);padding:8px;font-size:.78rem}
@@ -109,3 +119,4 @@
 .shot-thumb{position:relative;width:150px;aspect-ratio:16/10;background:#0b0b0b center/cover no-repeat;border:1px solid var(--line-soft)}
 .shot-thumb button{position:absolute;top:4px;right:4px;border:1px solid var(--line);background:rgba(0,0,0,.75);color:#d08e8e;font:inherit;font-size:.7rem;cursor:pointer;padding:2px 6px}
 @media(max-width:700px){.download-edit-row{grid-template-columns:1fr 1fr}.download-edit-row .what{grid-column:1/-1}}
+.tag-row[hidden]{display:none}

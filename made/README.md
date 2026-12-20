@@ -16,5 +16,9 @@ An itch.io-style shelf for games made on the site.
   download buttons, the cover and screenshots instead of a play area. Any game, web or not, can list downloads
   (files go in `<slug>/downloads/`, under 90 MB each; bigger ones can be added as links) and up to 8 screenshots
   (`<slug>/shots/`). `<slug>/downloads/` is left out of the offline bundles.
+- **No build yet** (fourth tab): publishes the page before there's anything to play, with a "not out yet"
+  box where the game will go. Later, edit it, pick another tab and add the build; the address stays.
+- Every game has a **status** (completed, in development, on hiatus, canceled) and an optional "expected" note,
+  shown as a badge on its page and its shelf card. The shelf can filter by status.
 - Edit republishes the same address; unpublish deletes `<slug>/` and its entry (the files stay in git history).
 - An address can't be one that the site already uses (any existing top-level folder or page).

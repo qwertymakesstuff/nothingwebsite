@@ -5,6 +5,8 @@
   const tagRow = document.getElementById('tags');
   let games = [];
   let activeTag = new URLSearchParams(location.search).get('tag') || '';
+  const STATUS_NAMES = { completed: 'completed', development: 'in development', hiatus: 'on hiatus', canceled: 'canceled' };
+  const statusSel = document.getElementById('statusFilter');
 
   function el(tag, cls, text) {
     const n = document.createElement(tag);
@@ -19,12 +21,18 @@
     const cover = el('div', 'made-cover');
     if (g.cover) cover.style.backgroundImage = `url("/${g.slug}/${g.cover}?v=${encodeURIComponent(g.updated || '')}")`;
     else cover.textContent = (g.title || '?').slice(0, 1).toUpperCase();
+    const st = STATUS_NAMES[g.status] ? g.status : 'completed';
+    if (st !== 'completed' || g.kind === 'none') {
+      const badge = el('span', `status-badge status-${st}`, g.kind === 'none' && st === 'development' ? '● coming soon' : `● ${STATUS_NAMES[st]}`);
+      cover.append(badge);
+    }
     const body = el('div', 'made-card-body');
     body.append(el('strong', '', g.title || g.slug));
     const names = { windows: 'Windows', mac: 'macOS', linux: 'Linux', android: 'Android' };
-    const plats = [...new Set([...(g.kind === 'download' ? [] : ['▶ browser']), ...(g.downloads || []).map(d => names[d.platform]).filter(Boolean).map(n => '↓ ' + n)])];
+    const plats = [...new Set([...(g.kind === 'download' || g.kind === 'none' ? [] : ['▶ browser']), ...(g.downloads || []).map(d => names[d.platform]).filter(Boolean).map(n => '↓ ' + n)])];
     if (plats.length) body.append(el('span', 'made-card-plat', plats.join(' · ')));
     else if (g.kind === 'download') body.append(el('span', 'made-card-plat', '↓ download'));
+    else if (g.kind === 'none') body.append(el('span', 'made-card-plat', g.expected && st !== 'canceled' ? `not out yet · expected ${g.expected}` : 'not out yet'));
     if (g.tagline) body.append(el('small', '', g.tagline));
     if (g.tags && g.tags.length) {
       const t = el('div', 'made-card-tags');
@@ -39,7 +47,8 @@
     const q = search.value.trim().toLowerCase();
     const shown = games.filter(g =>
       (!activeTag || (g.tags || []).includes(activeTag)) &&
-      (!q || [g.title, g.tagline, g.description, ...(g.tags || [])].join(' ').toLowerCase().includes(q)));
+      (!statusSel.value || (statusSel.value === 'soon' ? g.kind === 'none' : (STATUS_NAMES[g.status] ? g.status : 'completed') === statusSel.value)) &&
+      (!q || [g.title, g.tagline, g.description, STATUS_NAMES[g.status] || '', ...(g.tags || [])].join(' ').toLowerCase().includes(q)));
     grid.innerHTML = '';
     if (!games.length) {
       const e = el('div', 'panel made-empty');
@@ -67,6 +76,7 @@
   }
 
   search.addEventListener('input', render);
+  statusSel.addEventListener('change', render);
   fetch('/made/games.json', { cache: 'no-cache' })
     .then(r => r.json())
     .then(list => {
