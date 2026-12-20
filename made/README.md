@@ -12,5 +12,9 @@ An itch.io-style shelf for games made on the site.
   - `<slug>/play/…` — the game's own files (`play/index.html` for games written in the studio).
   - `<slug>/cover.png` (or .jpg…) — the cover picture.
   - `made/games.json` — the list the shelf reads.
+- **Download only** (third tab): for games people download instead of playing in the browser. Its page shows
+  download buttons, the cover and screenshots instead of a play area. Any game, web or not, can list downloads
+  (files go in `<slug>/downloads/`, under 90 MB each; bigger ones can be added as links) and up to 8 screenshots
+  (`<slug>/shots/`). `<slug>/downloads/` is left out of the offline bundles.
 - Edit republishes the same address; unpublish deletes `<slug>/` and its entry (the files stay in git history).
 - An address can't be one that the site already uses (any existing top-level folder or page).

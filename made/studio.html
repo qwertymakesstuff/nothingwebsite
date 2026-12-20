@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=4" />
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=VT323&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=1" />
+  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=2" />
 </head>
 <body>
 <div class="noise" aria-hidden="true"></div>
@@ -49,6 +49,7 @@
     <div class="tabs" role="tablist">
       <button class="tab active" type="button" data-mode="write" role="tab">write code</button>
       <button class="tab" type="button" data-mode="upload" role="tab">upload files</button>
+      <button class="tab" type="button" data-mode="download" role="tab">download only</button>
     </div>
 
     <div id="writePane">
@@ -92,6 +93,13 @@
       <div id="uploadList" class="file-list"></div>
     </div>
 
+    <div id="downloadPane" hidden>
+      <div class="drop-zone">
+        <p>for games that people <strong>download and run on their computer or phone</strong> (an .exe, a .zip of a build, a .dmg, an .apk…) instead of playing in the browser.</p>
+        <p class="hint-line">add the files under <strong>downloads</strong> below. the game's page gets download buttons instead of a play area, so add a few screenshots too.</p>
+      </div>
+    </div>
+
     <h3 class="field-label" style="margin-top:34px;font-size:.9rem;color:var(--text)">the game's page</h3>
     <div class="form-grid">
       <div>
@@ -130,7 +138,27 @@
         <div id="coverPreview" class="cover-preview"></div>
         <p class="hint-line">shown on the shelf and behind the play button. 630 × 500 looks best.</p>
       </div>
-      <div>
+      <div class="full">
+        <label class="field-label">downloads <span id="downloadsOptional">(optional: e.g. a desktop version of a browser game)</span></label>
+        <div class="row">
+          <label class="editor-button secondary" for="downloadFiles">+ add files</label>
+          <span class="hint-line" style="margin:0">or a link, for files over 90 MB (Google Drive, GitHub release, itch…):</span>
+        </div>
+        <input id="downloadFiles" type="file" multiple hidden />
+        <div class="row" style="margin-top:10px">
+          <input id="linkUrl" class="editor-input" type="url" placeholder="https://…" style="flex:2;min-width:200px" />
+          <input id="linkLabel" class="editor-input" type="text" maxlength="60" placeholder="label, e.g. Windows (64-bit)" style="flex:1;min-width:160px" />
+          <button id="addLink" type="button" class="editor-button secondary">add link</button>
+        </div>
+        <div id="downloadList" class="download-edit-list"></div>
+      </div>
+      <div class="full">
+        <label class="field-label">screenshots</label>
+        <label class="file-picker" for="shotFiles"><span>+ add screenshots</span><small>up to 8 pictures, 5 MB each. they show on the game's page.</small></label>
+        <input id="shotFiles" type="file" accept="image/*" multiple hidden />
+        <div id="shotList" class="shot-edit-list"></div>
+      </div>
+      <div id="playOptions">
         <label class="field-label">game size</label>
         <div class="size-row"><input id="width" class="editor-input" type="number" min="160" max="3840" value="960" aria-label="width" /> × <input id="height" class="editor-input" type="number" min="120" max="2160" value="600" aria-label="height" /></div>
         <p class="hint-line">the play area on the page keeps this shape and shrinks to fit small screens. there's always a fullscreen button.</p>
@@ -151,7 +179,7 @@
 </main>
 <script src="/made/templates.js?v=1"></script>
 <script src="/made/zip.js?v=1"></script>
-<script src="/made/page-template.js?v=1"></script>
-<script src="/made/studio.js?v=1"></script>
+<script src="/made/page-template.js?v=2"></script>
+<script src="/made/studio.js?v=2"></script>
 </body>
 </html>

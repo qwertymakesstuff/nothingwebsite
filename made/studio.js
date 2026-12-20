@@ -27,6 +27,8 @@
   let uploads = [];           // upload mode: [{ path, bytes }]
   let cover = null;           // { bytes, ext, url } for a newly picked cover
   let coverRemoved = false;
+  let downloads = [];         // [{ platform, label, file } | { platform, label, path, size } | { platform, label, url }]
+  let shots = [];             // [{ file, url } | { path }]
   let busy = false;
   let dirty = false;          // changed since it was opened or published (only then is a draft worth keeping)
 
@@ -316,6 +318,9 @@
     $('autoplay').checked = false; $('listed').checked = true;
     $('code').value = '';
     extras = []; uploads = []; cover = null; coverRemoved = false;
+    downloads = []; shots = [];
+    $('linkUrl').value = ''; $('linkLabel').value = '';
+    renderDownloads(); renderShots();
     $('slug').dataset.touched = '';
     renderExtras(); renderUploads(); renderCover(); status('');
     dirty = false;
@@ -351,7 +356,10 @@
     $('height').value = g.height || 600;
     $('autoplay').checked = !!g.autoplay;
     $('listed').checked = g.listed !== false;
-    setMode(g.source === 'upload' ? 'upload' : 'write');
+    setMode(g.source === 'upload' || g.source === 'download' ? g.source : 'write');
+    downloads = (g.downloads || []).map(d => ({ ...d }));
+    shots = (g.screenshots || []).map(path => ({ path }));
+    renderDownloads(); renderShots();
     renderCover();
     updateSlugHint();
     $('editorPanel').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -361,7 +369,9 @@
       const head = await getHead();
       const files = await listSlugFiles(head.treeSha, g.slug);
       const playFiles = files.filter(p => p.startsWith(`${g.slug}/play/`)).map(p => p.slice(g.slug.length + 6));
-      if (g.source === 'upload') {
+      if (g.source === 'download') {
+        // nothing to load: the downloads and screenshots are listed already
+      } else if (g.source === 'upload') {
         renderUploads(playFiles);
       } else {
         $('code').value = await readRepoText(`${g.slug}/play/index.html`);
@@ -400,7 +410,10 @@
     document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.mode === m));
     $('writePane').hidden = m !== 'write';
     $('uploadPane').hidden = m !== 'upload';
+    $('downloadPane').hidden = m !== 'download';
     $('grabCover').hidden = m !== 'write';
+    $('playOptions').hidden = m === 'download';
+    $('downloadsOptional').textContent = m === 'download' ? '(add at least one)' : '(optional: e.g. a desktop version of a browser game)';
   }
   document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => { setMode(t.dataset.mode); queueDraft(); }));
 
@@ -639,6 +652,106 @@
   });
   $('removeCover').addEventListener('click', () => { cover = null; coverRemoved = true; renderCover(); });
 
+  // ---------- downloads ----------
+  const PLATFORMS = [['windows', 'Windows'], ['mac', 'macOS'], ['linux', 'Linux'], ['android', 'Android'], ['other', 'other']];
+  function guessPlatform(name) {
+    const n = name.toLowerCase();
+    if (/\.(exe|msi)$/.test(n) || /win(dows|32|64)?[^a-z]/.test(n)) return 'windows';
+    if (/\.(dmg|pkg)$/.test(n) || /(mac|osx|macos)/.test(n)) return 'mac';
+    if (/\.apk$/.test(n) || /android/.test(n)) return 'android';
+    if (/\.(appimage|deb|rpm|x86_64)$/.test(n) || /linux/.test(n)) return 'linux';
+    return 'other';
+  }
+  const platformName = id => (PLATFORMS.find(p => p[0] === id) || PLATFORMS[4])[1];
+
+  $('downloadFiles').addEventListener('change', e => {
+    for (const f of e.target.files) {
+      if (f.size > MAX_FILE) { status(`${f.name} is ${mb(f.size)}. GitHub only takes files under 100 MB, so upload it somewhere else and add a link instead.`, 'error'); continue; }
+      const platform = guessPlatform(f.name);
+      downloads.push({ platform, label: platform === 'other' ? f.name : platformName(platform), file: f });
+    }
+    e.target.value = '';
+    dirty = true;
+    renderDownloads();
+  });
+  $('addLink').addEventListener('click', () => {
+    let url;
+    try { url = new URL($('linkUrl').value.trim()); } catch (e) { return status('that link is not a full web address (it should start with https://).', 'error'); }
+    if (!/^https?:$/.test(url.protocol)) return status('links have to start with https://', 'error');
+    downloads.push({ platform: guessPlatform(url.pathname), label: $('linkLabel').value.trim() || url.hostname, url: url.href });
+    $('linkUrl').value = ''; $('linkLabel').value = '';
+    dirty = true;
+    renderDownloads();
+  });
+  function renderDownloads() {
+    const list = $('downloadList');
+    list.innerHTML = '';
+    downloads.forEach(d => {
+      const row = document.createElement('div');
+      row.className = 'download-edit-row';
+      const plat = document.createElement('select');
+      PLATFORMS.forEach(([id, name]) => { const o = document.createElement('option'); o.value = id; o.textContent = name; plat.append(o); });
+      plat.value = d.platform || 'other';
+      plat.addEventListener('change', () => { d.platform = plat.value; dirty = true; });
+      const label = document.createElement('input');
+      label.className = 'editor-input';
+      label.maxLength = 60;
+      label.value = d.label || '';
+      label.placeholder = 'button label';
+      label.addEventListener('input', () => { d.label = label.value; dirty = true; });
+      const what = document.createElement('span');
+      what.className = 'what';
+      what.textContent = d.file ? `${d.file.name} · ${mb(d.file.size)} · new` : d.url ? `link: ${d.url}` : `${d.path.split('/').pop()} · ${mb(d.size || 0)} · published`;
+      what.title = what.textContent;
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.textContent = 'remove';
+      rm.addEventListener('click', () => { downloads = downloads.filter(x => x !== d); dirty = true; renderDownloads(); });
+      row.append(plat, label, what, rm);
+      list.append(row);
+    });
+  }
+
+  // ---------- screenshots ----------
+  $('shotFiles').addEventListener('change', e => {
+    for (const f of e.target.files) {
+      if (shots.length >= 8) { status('8 screenshots is the most a page shows.', 'error'); break; }
+      if (f.size > 5 * 1024 * 1024) { status(`${f.name} is over 5 MB.`, 'error'); continue; }
+      shots.push({ file: f, url: URL.createObjectURL(f) });
+    }
+    e.target.value = '';
+    dirty = true;
+    renderShots();
+  });
+  function renderShots() {
+    const list = $('shotList');
+    list.innerHTML = '';
+    shots.forEach(sh => {
+      const t = document.createElement('div');
+      t.className = 'shot-thumb';
+      t.style.backgroundImage = `url("${sh.url || `/${editing.slug}/${sh.path}`}")`;
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.textContent = '✕';
+      rm.title = 'remove';
+      rm.addEventListener('click', () => { shots = shots.filter(x => x !== sh); dirty = true; renderShots(); });
+      t.append(rm);
+      list.append(t);
+    });
+  }
+
+  // a safe file name that isn't already used in that folder
+  function uniqueName(name, taken) {
+    const dot = name.lastIndexOf('.');
+    let ext = dot > 0 ? name.slice(dot).toLowerCase().replace(/[^a-z0-9.]/g, '') : '';
+    let stem = (dot > 0 ? name.slice(0, dot) : name).replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^[-.]+|-+$/g, '').slice(0, 80) || 'file';
+    if (/\.tar$/i.test(stem)) { ext = '.tar' + ext; stem = stem.slice(0, -4); }
+    let out = stem + ext, n = 2;
+    while (taken.has(out.toLowerCase())) out = `${stem}-${n++}${ext}`;
+    taken.add(out.toLowerCase());
+    return out;
+  }
+
   // ---------- address ----------
   $('title').addEventListener('input', () => {
     if (!editing && !$('slug').dataset.touched) { $('slug').value = slugify($('title').value); updateSlugHint(); }
@@ -677,6 +790,7 @@
     if (mode === 'write' && !code.value.trim()) return status('the code editor is empty.', 'error');
     if (mode === 'upload' && !uploads.length && !(editing && editing.source === 'upload')) return status('add the game files first.', 'error');
     if (mode === 'upload' && !$('entrySelect').value) return status('pick the page that starts the game.', 'error');
+    if (mode === 'download' && !downloads.length) return status('add at least one download (a file or a link).', 'error');
 
     busy = true;
     $('publishBtn').disabled = true;
@@ -702,6 +816,8 @@
           else keep.add(play(x.name));
         }
         entry = 'play/index.html';
+      } else if (mode === 'download') {
+        entry = null;              // no web version: anything left in play/ gets removed
       } else if (uploads.length) {
         uploads.forEach(f => writes.set(play(f.path), f.bytes));
         entry = `play/${$('entrySelect').value}`;
@@ -719,6 +835,28 @@
         keep.add(`${slug}/${coverName}`);
       }
 
+      // downloads: new files go in <slug>/downloads/, links are stored as they are
+      const takenDl = new Set(downloads.filter(d => d.path).map(d => d.path.split('/').pop().toLowerCase()));
+      const dlMeta = [];
+      for (const d of downloads) {
+        const label = (d.label || '').trim() || platformName(d.platform);
+        if (d.url) dlMeta.push({ label, platform: d.platform, url: d.url });
+        else if (d.path) { keep.add(`${slug}/${d.path}`); dlMeta.push({ label, platform: d.platform, path: d.path, size: d.size }); }
+        else {
+          const path = `downloads/${uniqueName(d.file.name, takenDl)}`;
+          writes.set(`${slug}/${path}`, await fileBytes(d.file));
+          dlMeta.push({ label, platform: d.platform, path, size: d.file.size });
+        }
+      }
+      const takenShots = new Set(shots.filter(x => x.path).map(x => x.path.split('/').pop().toLowerCase()));
+      const shotPaths = [];
+      for (const sh of shots) {
+        if (sh.path) { keep.add(`${slug}/${sh.path}`); shotPaths.push(sh.path); continue; }
+        const path = `shots/${uniqueName(sh.file.name, takenShots)}`;
+        writes.set(`${slug}/${path}`, await fileBytes(sh.file));
+        shotPaths.push(path);
+      }
+
       const now = new Date().toISOString();
       const meta = {
         slug, title,
@@ -731,7 +869,10 @@
         height: Math.round(Math.min(2160, Math.max(120, Number($('height').value) || 600))),
         autoplay: $('autoplay').checked,
         listed: $('listed').checked,
+        kind: mode === 'download' ? 'download' : 'web',
         entry, source,
+        downloads: dlMeta,
+        screenshots: shotPaths,
         published: (editing && games.find(g => g.slug === slug) || {}).published || now,
         updated: now
       };
@@ -749,6 +890,9 @@
       editing = meta;
       uploads = [];
       cover = null; coverRemoved = false;
+      downloads = dlMeta.map(d => ({ ...d }));
+      shots = shotPaths.map(path => ({ path }));
+      renderDownloads(); renderShots();
       if (mode === 'write') extras = extras.map(x => ({ name: x.name, existing: true }));
       renderExtras();
       if (mode === 'upload') renderUploads([...writes.keys(), ...keep].filter(p => p.startsWith(`${slug}/play/`)).map(p => p.slice(slug.length + 6)));
