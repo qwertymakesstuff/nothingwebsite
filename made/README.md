@@ -9,6 +9,8 @@ An itch.io-style shelf for games made on the site.
 - Publishing makes one commit on `main`:
   - `<slug>/index.html` — the game's page (title, play button, fullscreen, description, controls, tags),
     built by `page-template.js`. Don't edit it by hand; republish from the studio.
+    Game pages have their own storefront-style look (`game.css`), separate from the rest of the site;
+    after changing the template, rebuild existing pages by republishing them from the studio.
   - `<slug>/play/…` — the game's own files (`play/index.html` for games written in the studio).
   - `<slug>/cover.png` (or .jpg…) — the cover picture.
   - `made/games.json` — the list the shelf reads.

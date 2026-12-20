@@ -1,0 +1,87 @@
+/* A published game's page (missing.website/<slug>/): a storefront-style layout of its own,
+   separate from the rest of the site's look. The ids #stage, #launch, #fullscreenBtn and
+   #reloadBtn are used by game-page.js. */
+:root{--bg:#121212;--page:#1c1c1c;--page-2:#242424;--line:#333;--text:#e7e3e3;--muted:#9a9494;--link:#e9967a;--btn:#e9967a;--btn-text:#1a1111}
+*{box-sizing:border-box}
+html{background:var(--bg)}
+body.gp{margin:0;min-height:100vh;color:var(--text);font:15px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;background:var(--bg)}
+a{color:var(--link)}
+a:hover{color:#ffb79e}
+
+/* the game's cover, blurred and faded behind the top of the page */
+.gp-backdrop{position:absolute;inset:0 0 auto;height:520px;z-index:0;background:var(--cover,none) center/cover no-repeat;filter:blur(40px) saturate(1.2);opacity:.35;mask-image:linear-gradient(#000,transparent);-webkit-mask-image:linear-gradient(#000,transparent);pointer-events:none}
+
+.gp-bar{position:relative;z-index:2;display:flex;align-items:center;gap:8px;padding:10px 18px;background:rgba(10,10,10,.85);border-bottom:1px solid #222;font-size:.85rem}
+.gp-bar a{color:var(--text);text-decoration:none}
+.gp-bar a:hover{text-decoration:underline}
+.gp-home{font-weight:700;letter-spacing:.02em}
+.gp-crumb{color:var(--muted)}
+.gp-sp{flex:1}
+
+.gp-outer{position:relative;z-index:1;padding:36px 16px 50px}
+.gp-page{width:min(100%,max(960px,calc(var(--w)*1px + 40px)));max-width:1400px;margin:0 auto;background:var(--page);box-shadow:0 10px 40px rgba(0,0,0,.55);border-radius:3px;overflow:hidden}
+
+.gp-header{padding:30px 30px 22px}
+.gp-header h1{margin:0;font-size:clamp(1.9rem,4.5vw,2.8rem);line-height:1.15;font-weight:800;letter-spacing:-.01em}
+.gp-tagline{margin:8px 0 0;font-size:1.08rem;color:#cfc8c8}
+.gp-byline{margin:10px 0 0;color:var(--muted);font-size:.88rem}
+
+.gp-status{display:inline-block;padding:1px 8px;border-radius:999px;font-size:.78rem;font-weight:600;border:1px solid}
+.gp-status.status-completed{color:#9bd39b;border-color:#3e5c3e}
+.gp-status.status-development{color:#e8cf86;border-color:#6d5f35}
+.gp-status.status-hiatus{color:#a9c1e2;border-color:#3d4d66}
+.gp-status.status-canceled{color:#e69a9a;border-color:#6d3a3a}
+
+/* the play area (or what stands in for it) */
+.gp-embed{background:#0b0b0b;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.gp-stage-wrap{display:flex;flex-direction:column;align-items:center}
+.gp-stage{position:relative;width:min(100%,calc(var(--w)*1px),calc((100dvh - 120px)*var(--w)/var(--h)));aspect-ratio:var(--w)/var(--h);background:#000;overflow:hidden}
+.gp-stage iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block;background:#000}
+.gp-stage:fullscreen{width:100vw;height:100vh;aspect-ratio:auto}
+.gp-launch{position:absolute;inset:0;display:grid;place-items:center;border:0;cursor:pointer;font:inherit;color:var(--btn-text);background:linear-gradient(rgba(0,0,0,.35),rgba(0,0,0,.6)),var(--cover,none) center/cover no-repeat,#111}
+.gp-launch span{background:var(--btn);padding:14px 30px;border-radius:4px;font-size:1.15rem;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.45);transition:transform .12s}
+.gp-launch:hover span{transform:scale(1.05)}
+.gp-stage-bar{width:100%;display:flex;justify-content:flex-end;gap:4px;padding:6px 10px;background:#141414;font-size:.8rem}
+.gp-stage-bar a,.gp-stage-bar button{color:var(--muted);background:none;border:0;font:inherit;cursor:pointer;text-decoration:none;padding:4px 8px;border-radius:3px}
+.gp-stage-bar a:hover,.gp-stage-bar button:hover{color:var(--text);background:#222}
+.gp-cover-hero{aspect-ratio:21/9;max-height:460px;width:100%;background:#111 center/cover no-repeat;display:grid;place-items:center}
+.gp-cover-hero span{font-size:5rem;font-weight:800;color:#3a3535}
+.gp-coming{position:relative;min-height:300px;display:grid;place-items:center;padding:40px 20px;background:linear-gradient(rgba(10,10,10,.72),rgba(10,10,10,.88)),var(--cover,none) center/cover no-repeat,#111}
+.gp-coming-box{text-align:center;max-width:520px}
+.gp-coming-box h2{margin:12px 0 6px;font-size:1.8rem;font-weight:800}
+.gp-coming-box p{margin:4px 0;color:#cfc8c8}
+
+/* text on the left, screenshots down the right */
+.gp-columns{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:30px;padding:28px 30px 34px}
+.gp-no-shots .gp-columns{grid-template-columns:minmax(0,1fr)}
+.gp-desc{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1rem;line-height:1.7}
+.gp-muted{color:var(--muted)}
+.gp-info{margin-top:24px;border-top:1px solid var(--line);padding-top:14px}
+.gp-info summary{cursor:pointer;color:var(--link);font-size:.9rem;user-select:none}
+.gp-info summary:hover{text-decoration:underline}
+.gp-info table{margin-top:12px;border-collapse:collapse;width:100%;font-size:.9rem}
+.gp-info td{padding:7px 10px 7px 0;border-bottom:1px solid #2a2a2a;vertical-align:top}
+.gp-info td:first-child{color:var(--muted);width:120px;white-space:nowrap}
+.gp-pre{white-space:pre-wrap}
+.gp-section{margin-top:26px}
+.gp-section h2{margin:0 0 12px;font-size:1.15rem;font-weight:700}
+.gp-dl{display:flex;align-items:center;gap:14px;padding:10px 0;border-bottom:1px solid #2a2a2a}
+.gp-dl strong{display:block;font-weight:600}
+.gp-dl small{color:var(--muted);font-size:.8rem}
+.gp-btn{display:inline-block;background:var(--btn);color:var(--btn-text);text-decoration:none;font-weight:700;padding:8px 16px;border-radius:3px;white-space:nowrap;font-size:.9rem}
+.gp-btn:hover{background:#ffab8f;color:var(--btn-text)}
+.gp-right{display:flex;flex-direction:column;gap:10px}
+.gp-right a{display:block;border-radius:2px;overflow:hidden;background:#0b0b0b}
+.gp-right img{display:block;width:100%;height:auto;transition:opacity .15s}
+.gp-right a:hover img{opacity:.85}
+
+.gp-foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;width:min(100%,960px);margin:20px auto 0;color:var(--muted);font-size:.82rem}
+
+@media(max-width:760px){
+  .gp-outer{padding:0 0 40px}
+  .gp-page{border-radius:0}
+  .gp-header,.gp-columns{padding-left:16px;padding-right:16px}
+  .gp-columns{grid-template-columns:1fr}
+  .gp-right{display:grid;grid-template-columns:1fr 1fr}
+  .gp-foot{padding:0 16px}
+}
