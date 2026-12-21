@@ -120,3 +120,12 @@
 .shot-thumb button{position:absolute;top:4px;right:4px;border:1px solid var(--line);background:rgba(0,0,0,.75);color:#d08e8e;font:inherit;font-size:.7rem;cursor:pointer;padding:2px 6px}
 @media(max-width:700px){.download-edit-row{grid-template-columns:1fr 1fr}.download-edit-row .what{grid-column:1/-1}}
 .tag-row[hidden]{display:none}
+
+/* studio: keys & locked builds */
+.keys-section{margin-top:30px;padding-top:22px;border-top:1px solid var(--line-soft)}
+.key-list{display:flex;flex-direction:column;gap:4px;max-height:320px;overflow:auto}
+.key-row{display:grid;grid-template-columns:120px minmax(0,1fr) minmax(0,1.3fr) auto;gap:10px;align-items:center;border:1px solid var(--line-soft);padding:7px 9px;font-size:.76rem;color:var(--muted)}
+.key-row code{font-family:"VT323",monospace;font-size:1.05rem;color:var(--text)}
+.key-row .used{color:#8fb88f}.key-row .revoked{color:#d08e8e;text-decoration:line-through}
+.key-row button{border:0;background:none;color:#d08e8e;font:inherit;cursor:pointer}
+@media(max-width:700px){.key-row{grid-template-columns:1fr 1fr}}

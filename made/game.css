@@ -85,3 +85,27 @@ a:hover{color:#ffb79e}
   .gp-right{display:grid;grid-template-columns:1fr 1fr}
   .gp-foot{padding:0 16px}
 }
+
+/* the library page and the "redeem a key" button */
+.lib-page{width:min(100%,860px)}
+.lib-box,.lib-games{padding:6px 30px 26px}
+.lib-box h2,.lib-games h2{margin:0 0 8px;font-size:1.2rem;font-weight:700}
+.lib-form{display:flex;flex-direction:column;gap:12px;max-width:380px;margin-top:12px}
+.lib-form label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--muted)}
+.lib-form input,.lib-key{background:#111;border:1px solid #3a3a3a;border-radius:3px;color:var(--text);font:inherit;padding:10px 12px;outline:none}
+.lib-form input:focus,.lib-key:focus{border-color:var(--link)}
+.lib-key{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.08em;font-size:1.05rem}
+.lib-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.lib-link{background:none;border:0;color:var(--link);font:inherit;cursor:pointer;padding:0;text-decoration:underline}
+.lib-status{min-height:1.4em;margin:10px 0 0;font-size:.88rem;color:var(--muted)}
+.lib-status.bad{color:#ef9a9a}.lib-status.good{color:#9bd39b}
+.lib-games{border-top:1px solid var(--line);padding-top:22px}
+.lib-game{display:grid;grid-template-columns:160px minmax(0,1fr);gap:18px;padding:16px 0;border-bottom:1px solid #2a2a2a}
+.lib-game.lib-new{background:linear-gradient(90deg,rgba(233,150,122,.08),transparent)}
+.lib-cover{display:grid;place-items:center;aspect-ratio:315/250;background:#111 center/cover no-repeat;border-radius:3px;color:#444;font-size:2.5rem;font-weight:800;text-decoration:none}
+.lib-title{font-size:1.15rem;font-weight:700;color:var(--text);text-decoration:none;margin-right:8px}
+.lib-title:hover{text-decoration:underline}
+.lib-body .gp-dl:last-child{border-bottom:0}
+.gp-redeem{display:inline-block;margin-top:14px;background:transparent;border:1px solid var(--link);color:var(--link);text-decoration:none;font-weight:700;padding:7px 14px;border-radius:3px;font-size:.88rem}
+.gp-redeem:hover{background:rgba(233,150,122,.12);color:#ffb79e}
+@media(max-width:600px){.lib-box,.lib-games{padding-left:16px;padding-right:16px}.lib-game{grid-template-columns:96px minmax(0,1fr);gap:12px}}

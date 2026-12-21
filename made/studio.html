@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=4" />
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=VT323&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=3" />
+  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=4" />
 </head>
 <body>
 <div class="noise" aria-hidden="true"></div>
@@ -186,7 +186,11 @@
         <p class="hint-line">the play area on the page keeps this shape and shrinks to fit small screens. there's always a fullscreen button.</p>
         <label class="field-label">options</label>
         <label class="inline row"><input type="checkbox" id="autoplay" /> start straight away (no "run game" button)</label>
-        <label class="inline row" style="margin-top:8px"><input type="checkbox" id="listed" checked /> show it on the /made shelf (untick to keep it unlisted: only people with the link find it)</label>
+      </div>
+      <div class="full">
+        <label class="field-label">page options</label>
+        <label class="inline row"><input type="checkbox" id="listed" checked /> show it on the /made shelf (untick to keep it unlisted: only people with the link find it)</label>
+        <label class="inline row" style="margin-top:8px"><input type="checkbox" id="keyed" /> show a "have a key? redeem it" button (for games with keys, see <strong>keys &amp; locked builds</strong> below)</label>
       </div>
     </div>
 
@@ -197,11 +201,45 @@
         <button id="publishBtn" type="button" class="editor-button">publish</button>
       </div>
     </div>
+
+    <!-- keys: talks to the key server straight away, separate from publishing the page -->
+    <div class="keys-section" id="keysSection">
+      <h3 class="field-label" style="margin-top:0;font-size:.9rem;color:var(--text)">keys &amp; locked builds</h3>
+      <p class="hint-line" id="keysIntro">locked builds are files only people with a key can download, even before the game is out. they're kept on the private key server (keys.missing.website), not in the public website. people redeem a key on the game's page, it goes into their library, and they download from there. changes here happen straight away; no need to press publish.</p>
+      <p class="hint-line bad" id="keysOffline" hidden></p>
+      <div id="keysBody" hidden>
+        <label class="field-label">locked builds</label>
+        <div class="row">
+          <select id="lockedPlatform" aria-label="Platform"><option value="windows">Windows</option><option value="mac">macOS</option><option value="linux">Linux</option><option value="android">Android</option><option value="other">other</option></select>
+          <input id="lockedLabel" class="editor-input" type="text" maxlength="60" placeholder="label (optional), e.g. Windows · v0.3 beta" style="flex:1;min-width:180px" />
+          <label class="editor-button secondary" for="lockedFile">+ upload a file</label>
+          <input id="lockedFile" type="file" hidden />
+        </div>
+        <p class="hint-line">any size. replacing a file with the same name updates it for everyone who owns the game.</p>
+        <div id="lockedList" class="download-edit-list"></div>
+
+        <label class="field-label">make keys</label>
+        <div class="row">
+          <input id="keyCount" class="editor-input" type="number" min="1" max="200" value="5" style="width:90px" aria-label="How many keys" />
+          <input id="keyNote" class="editor-input" type="text" maxlength="80" placeholder="note for yourself, e.g. for testers" style="flex:1;min-width:180px" />
+          <button id="makeKeys" type="button" class="editor-button">make keys</button>
+        </div>
+        <div id="newKeysBox" hidden>
+          <p class="hint-line good">here are the new keys. <strong>copy them now</strong>: the key server only keeps a fingerprint of each one, so they can't be shown again.</p>
+          <textarea id="newKeys" class="code-area" style="min-height:120px;height:auto" readonly></textarea>
+          <div class="row" style="margin-top:8px"><button id="copyKeys" type="button" class="editor-button secondary">copy</button><button id="saveKeys" type="button" class="editor-button secondary">save as a .txt file</button></div>
+        </div>
+        <label class="field-label">keys made for this game</label>
+        <div id="keyList" class="key-list"></div>
+      </div>
+      <p id="keysStatus" class="editor-status" aria-live="polite"></p>
+    </div>
   </section>
 </main>
 <script src="/made/templates.js?v=1"></script>
 <script src="/made/zip.js?v=1"></script>
-<script src="/made/page-template.js?v=4"></script>
-<script src="/made/studio.js?v=4"></script>
+<script src="/made/page-template.js?v=5"></script>
+<script src="/made/keys.js?v=1"></script>
+<script src="/made/studio.js?v=5"></script>
 </body>
 </html>

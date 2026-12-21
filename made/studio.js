@@ -297,7 +297,7 @@
       title: $('title').value, slug: $('slug').value, tagline: $('tagline').value,
       description: $('description').value, controls: $('controls').value, tags: $('tags').value,
       width: $('width').value, height: $('height').value, autoplay: $('autoplay').checked, listed: $('listed').checked,
-      status: $('status').value, expected: $('expected').value
+      status: $('status').value, expected: $('expected').value, keyed: $('keyed').checked
     };
   }
   function applyDraft(d) {
@@ -306,6 +306,7 @@
     ['title', 'slug', 'tagline', 'description', 'controls', 'tags', 'width', 'height', 'status', 'expected'].forEach(k => { if (d[k] != null) $(k).value = d[k]; });
     $('autoplay').checked = !!d.autoplay;
     $('listed').checked = d.listed !== false;
+    $('keyed').checked = !!d.keyed;
   }
   function saveDraft(loud) {
     if ($('editorPanel').hidden || (!loud && !dirty)) return;
@@ -322,6 +323,7 @@
   function resetForm() {
     ['title', 'slug', 'tagline', 'description', 'controls', 'tags', 'expected'].forEach(k => { $(k).value = ''; });
     $('status').value = 'completed';
+    $('keyed').checked = false;
     $('width').value = 960; $('height').value = 600;
     $('autoplay').checked = false; $('listed').checked = true;
     $('code').value = '';
@@ -343,6 +345,7 @@
     $('editorEyebrow').textContent = g ? `editing missing.website/${g.slug}/` : 'new game';
     $('editorTitle').textContent = g ? g.title : 'make a game';
     $('slug').disabled = !!g;
+    refreshKeys();
 
     if (!g) {
       const saved = JSON.parse(localStorage.getItem(draftKey(null)) || 'null');
@@ -365,6 +368,7 @@
     $('autoplay').checked = !!g.autoplay;
     $('listed').checked = g.listed !== false;
     $('status').value = g.status || 'completed';
+    $('keyed').checked = !!g.keyed;
     $('expected').value = g.expected || '';
     setMode(['upload', 'download', 'none'].includes(g.source) ? g.source : 'write');
     downloads = (g.downloads || []).map(d => ({ ...d }));
@@ -411,7 +415,7 @@
   $('newGameBtn').addEventListener('click', () => openEditor(null));
   $('closeEditor').addEventListener('click', closeEditor);
   $('saveDraft').addEventListener('click', () => saveDraft(true));
-  ['title', 'slug', 'tagline', 'description', 'controls', 'tags', 'width', 'height', 'autoplay', 'listed', 'code', 'status', 'expected']
+  ['title', 'slug', 'tagline', 'description', 'controls', 'tags', 'width', 'height', 'autoplay', 'listed', 'code', 'status', 'expected', 'keyed']
     .forEach(id => $(id).addEventListener('input', queueDraft));
 
   // ---------- tabs ----------
@@ -888,6 +892,7 @@
         listed: $('listed').checked,
         kind: mode === 'download' ? 'download' : mode === 'none' ? 'none' : 'web',
         status: $('status').value,
+        keyed: $('keyed').checked,
         expected: $('status').value === 'completed' ? '' : $('expected').value.trim(),
         entry, source,
         downloads: dlMeta,
@@ -924,6 +929,7 @@
       updateSlugHint();
       renderCover();
       renderList();
+      if (!keysLoadedFor || keysLoadedFor !== slug) refreshKeys();
       setStatus($('publishStatus'), 'published! waiting for GitHub Pages to put it live (usually a minute or two). the link shows up here when it is.', 'success');
       waitUntilLive(slug, now);
     } catch (e) {
@@ -933,6 +939,166 @@
       $('publishBtn').disabled = false;
     }
   }
+
+  // ---------- keys & locked builds (straight to the key server, separate from publishing) ----------
+  let keysLoadedFor = '';
+  const keysStatus = (t, k) => setStatus($('keysStatus'), t, k);
+  const PLATFORM_LABELS = { windows: 'Windows', mac: 'macOS', linux: 'Linux', android: 'Android', other: 'other' };
+
+  async function refreshKeys() {
+    keysLoadedFor = '';
+    $('newKeysBox').hidden = true;
+    $('keysOffline').hidden = true;
+    keysStatus('');
+    if (!editing) {
+      $('keysBody').hidden = true;
+      keysStatus('publish the page first, then keys and locked builds can be added here.');
+      return;
+    }
+    const slug = editing.slug;
+    keysStatus('checking the key server…');
+    try {
+      const [files, keys] = await Promise.all([
+        MadeKeys.call(`/admin/files?slug=${slug}`, { token }),
+        MadeKeys.call(`/admin/keys?slug=${slug}`, { token })
+      ]);
+      if (!editing || editing.slug !== slug) return;
+      keysLoadedFor = slug;
+      $('keysBody').hidden = false;
+      renderLocked(files.files);
+      renderKeyList(keys.keys);
+      keysStatus('');
+    } catch (e) {
+      $('keysBody').hidden = true;
+      $('keysOffline').hidden = false;
+      $('keysOffline').textContent = e.offline
+        ? "the key server isn't reachable. if it hasn't been set up yet, see keys-worker/README.md in the website repository."
+        : e.message;
+      keysStatus('');
+    }
+  }
+
+  function renderLocked(files) {
+    const list = $('lockedList');
+    list.innerHTML = '';
+    if (!files.length) { const p = document.createElement('p'); p.className = 'hint-line'; p.textContent = 'no locked builds yet.'; list.append(p); return; }
+    files.forEach(f => {
+      const row = document.createElement('div');
+      row.className = 'download-edit-row';
+      const plat = document.createElement('span');
+      plat.textContent = PLATFORM_LABELS[f.platform] || f.platform;
+      const label = document.createElement('span');
+      label.textContent = f.label || '(no label)';
+      const what = document.createElement('span');
+      what.className = 'what';
+      what.textContent = `${f.name} · ${mb(f.size)} · ${String(f.uploaded).slice(0, 10)}`;
+      const rm = document.createElement('button');
+      rm.type = 'button';
+      rm.textContent = 'delete';
+      rm.addEventListener('click', async () => {
+        if (!confirm(`Delete ${f.name}? People who own the game won't be able to download it any more.`)) return;
+        try {
+          await MadeKeys.call(`/admin/files?slug=${editing.slug}&name=${encodeURIComponent(f.name)}`, { method: 'DELETE', token });
+          keysStatus(`deleted ${f.name}.`, 'success');
+          refreshKeys();
+        } catch (e) { keysStatus(e.message, 'error'); }
+      });
+      row.append(plat, label, what, rm);
+      list.append(row);
+    });
+  }
+
+  $('lockedFile').addEventListener('change', async e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f || !editing) return;
+    try {
+      await MadeKeys.uploadLocked(token, editing.slug, f, {
+        label: $('lockedLabel').value.trim(),
+        platform: $('lockedPlatform').value,
+        onProgress: p => keysStatus(`uploading ${f.name}… ${Math.round(p * 100)}%`)
+      });
+      $('lockedLabel').value = '';
+      keysStatus(`uploaded ${f.name}. everyone who owns the game can download it now.`, 'success');
+      if (!$('keyed').checked) keysStatus(`uploaded ${f.name}. tick "show a 'have a key? redeem it' button" above and publish, so people can find where to redeem.`, 'success');
+      const files = await MadeKeys.call(`/admin/files?slug=${editing.slug}`, { token });
+      renderLocked(files.files);
+    } catch (err) {
+      keysStatus(err.message, 'error');
+    }
+  });
+
+  function renderKeyList(keys) {
+    const list = $('keyList');
+    list.innerHTML = '';
+    if (!keys.length) { const p = document.createElement('p'); p.className = 'hint-line'; p.textContent = 'no keys yet.'; list.append(p); return; }
+    const used = keys.filter(k => k.claimedBy && !k.revoked).length;
+    const head = document.createElement('p');
+    head.className = 'hint-line';
+    head.textContent = `${keys.length} keys · ${used} redeemed · ${keys.filter(k => !k.claimedBy && !k.revoked).length} unused`;
+    list.append(head);
+    keys.forEach(k => {
+      const row = document.createElement('div');
+      row.className = 'key-row';
+      const code = document.createElement('code');
+      code.textContent = `${k.prefix}-•••••`;
+      code.title = 'only the start of a key is kept, so it can be told apart';
+      const st = document.createElement('span');
+      if (k.revoked) { st.className = 'revoked'; st.textContent = 'revoked'; }
+      else if (k.claimedBy) { st.className = 'used'; st.textContent = `redeemed by ${k.claimedBy}`; }
+      else st.textContent = 'not redeemed yet';
+      const note = document.createElement('span');
+      note.textContent = `${k.note || ''}${k.note ? ' · ' : ''}made ${String(k.created).slice(0, 10)}`;
+      const rv = document.createElement('button');
+      rv.type = 'button';
+      rv.textContent = k.revoked ? '' : 'revoke';
+      rv.disabled = k.revoked;
+      if (!k.revoked) rv.addEventListener('click', async () => {
+        const msg = k.claimedBy ? `Revoke ${k.prefix}-…? It also takes the game out of ${k.claimedBy}'s library.` : `Revoke ${k.prefix}-…? It will stop working.`;
+        if (!confirm(msg)) return;
+        try {
+          await MadeKeys.call('/admin/keys/revoke', { method: 'POST', token, body: { slug: editing.slug, id: k.id } });
+          const res = await MadeKeys.call(`/admin/keys?slug=${editing.slug}`, { token });
+          renderKeyList(res.keys);
+          keysStatus('key revoked.', 'success');
+        } catch (e) { keysStatus(e.message, 'error'); }
+      });
+      row.append(code, st, note, rv);
+      list.append(row);
+    });
+  }
+
+  $('makeKeys').addEventListener('click', async () => {
+    if (!editing) return;
+    const count = Math.floor(Number($('keyCount').value));
+    if (!(count >= 1 && count <= 200)) return keysStatus('make between 1 and 200 keys at a time.', 'error');
+    $('makeKeys').disabled = true;
+    keysStatus('making keys…');
+    try {
+      const res = await MadeKeys.call('/admin/keys', { method: 'POST', token, body: { slug: editing.slug, count, note: $('keyNote').value.trim() } });
+      $('newKeys').value = res.keys.join('\n');
+      $('newKeysBox').hidden = false;
+      $('keyNote').value = '';
+      keysStatus(`made ${res.keys.length} key${res.keys.length > 1 ? 's' : ''}.`, 'success');
+      const list = await MadeKeys.call(`/admin/keys?slug=${editing.slug}`, { token });
+      renderKeyList(list.keys);
+      if (!$('keyed').checked) keysStatus(`made ${res.keys.length} keys. tick "show a 'have a key? redeem it' button" above and publish, so people know where to redeem.`, 'success');
+    } catch (e) {
+      keysStatus(e.message, 'error');
+    } finally {
+      $('makeKeys').disabled = false;
+    }
+  });
+  $('copyKeys').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText($('newKeys').value); keysStatus('copied.', 'success'); }
+    catch (e) { $('newKeys').select(); keysStatus('press ctrl/⌘+c to copy the selected keys.'); }
+  });
+  $('saveKeys').addEventListener('click', () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([$('newKeys').value + '\n'], { type: 'text/plain' }));
+    a.download = `${editing ? editing.slug : 'game'}-keys-${new Date().toISOString().slice(0, 10)}.txt`;
+    a.click();
+  });
 
   // Checks the page every few seconds until GitHub Pages serves this exact version, then gives the link.
   // Opening the page sooner would show "not found", and the browser would remember that for hours.

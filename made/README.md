@@ -22,5 +22,9 @@ An itch.io-style shelf for games made on the site.
   box where the game will go. Later, edit it, pick another tab and add the build; the address stays.
 - Every game has a **status** (completed, in development, on hiatus, canceled) and an optional "expected" note,
   shown as a badge on its page and its shelf card. The shelf can filter by status.
+- **Keys & locked builds** (bottom of the editor): upload builds only key holders can download, make keys
+  and revoke them. These live on the key server (`keys-worker/`, keys.missing.website), never in this public
+  repository. Players redeem keys at `/made/library.html` (the game page's "have a key? redeem it" button,
+  shown when that option is ticked); the game then stays in their library.
 - Edit republishes the same address; unpublish deletes `<slug>/` and its entry (the files stay in git history).
 - An address can't be one that the site already uses (any existing top-level folder or page).
