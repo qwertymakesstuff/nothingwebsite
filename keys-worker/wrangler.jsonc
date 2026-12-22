@@ -16,7 +16,7 @@
   },
   // accounts, keys and sessions
   "kv_namespaces": [
-    { "binding": "DATA", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }
+    { "binding": "DATA", "id": "c9de4a2d8c4a42f5b26662bf782af009" }
   ],
   // the locked game files (private: nothing in this bucket is public)
   "r2_buckets": [
