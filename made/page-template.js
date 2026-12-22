@@ -29,6 +29,9 @@
     return `<div class="gp-coming"${cover ? ` style="--cover:url('${esc(cover)}')"` : ''}><div class="gp-coming-box"><span class="gp-status status-${st}">${esc(STATUSES[st].name)}</span><h2>${esc(head)}</h2>${lines.map(l => `<p>${esc(l)}</p>`).join('')}</div></div>`;
   }
 
+  // a piece of a split archive: game.7z.001, game.zip.002, game.part1.rar, game.z01
+  const isPart = name => /\.(\d{3})$|\.part\d+\.rar$|\.z\d{2}$/i.test(String(name));
+
   function fmtSize(n) {
     if (!n) return '';
     return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1024 / 1024).toFixed(n < 10 * 1024 * 1024 ? 1 : 0)} MB`;
@@ -49,12 +52,16 @@
       const fileName = d.path ? d.path.split('/').pop() : '';
       const parts = [];
       if ((d.label || '') !== PLATFORM_NAMES[plat] && plat !== 'other') parts.push(PLATFORM_NAMES[plat]);
-      if (d.url) parts.push('external link');
+      const viaServer = d.via === 'release';      // big builds: served by the key server, free for everyone
+      if (viaServer) parts.push(d.name, fmtSize(d.size));
+      else if (d.url) parts.push('external link');
       else if (d.size) parts.push(fmtSize(d.size));
-      const attrs = d.url ? ' target="_blank" rel="noopener"' : ` download="${esc(fileName)}"`;
-      return `<div class="gp-dl"><a class="gp-btn" href="${esc(href)}"${attrs}>${d.url ? 'Get it ↗' : 'Download'}</a><div><strong>${esc(PLATFORM_ICONS[plat])} ${esc(d.label || PLATFORM_NAMES[plat])}</strong>${parts.length ? `<small>${esc(parts.join(' · '))}</small>` : ''}</div></div>`;
+      const attrs = viaServer ? '' : d.url ? ' target="_blank" rel="noopener"' : ` download="${esc(fileName)}"`;
+      return `<div class="gp-dl"><a class="gp-btn" href="${esc(href)}"${attrs}>${d.url && !viaServer ? 'Get it ↗' : 'Download'}</a><div><strong>${esc(PLATFORM_ICONS[plat])} ${esc(d.label || PLATFORM_NAMES[plat])}</strong>${parts.length ? `<small>${esc(parts.join(' · '))}</small>` : ''}</div></div>`;
     }).join('');
-    return items ? `<section class="gp-section" id="download"><h2>${heading}</h2>${items}</section>` : '';
+    const split = (g.downloads || []).filter(d => isPart(d.name || (d.path || '').split('/').pop() || ''));
+    const howTo = split.length > 1 ? `<p class="gp-parts-note">This game comes in ${split.length} parts. Download all of them into the same folder, then open the first one (ending in <code>.001</code>) with <a href="https://www.7-zip.org/" target="_blank" rel="noopener">7-Zip</a> (free) and extract it. 7-Zip joins the parts by itself.</p>` : '';
+    return items ? `<section class="gp-section" id="download"><h2>${heading}</h2>${howTo}${items}</section>` : '';
   }
 
   function shotsColumn(g, v) {
@@ -118,7 +125,7 @@
   <meta property="og:title" content="${esc(g.title)}" />
   <meta property="og:description" content="${esc(g.tagline || '')}" />${cover ? `\n  <meta property="og:image" content="https://missing.website${esc(cover)}" />` : ''}
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=4" />
-  <link rel="stylesheet" href="/made/game.css?v=2" />
+  <link rel="stylesheet" href="/made/game.css?v=3" />
 </head>
 <body class="gp${shots ? '' : ' gp-no-shots'}">
 <div class="gp-backdrop"${cover ? ` style="--cover:url('${esc(cover)}')"` : ''} aria-hidden="true"></div>
@@ -149,5 +156,5 @@ ${isWeb ? '<script src="/made/game-page.js?v=1"></script>' : ''}
 `;
   }
 
-  window.MadePage = { buildGamePage, esc, platformsOf };
+  window.MadePage = { buildGamePage, esc, platformsOf, isPart };
 })();

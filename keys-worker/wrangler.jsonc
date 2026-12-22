@@ -12,7 +12,10 @@
   ],
   "vars": {
     // the GitHub account allowed to make keys and upload locked files (checked with the studio's token)
-    "OWNER": "qwertymakesstuff"
+    "OWNER": "qwertymakesstuff",
+    // private repository whose releases hold big builds (parts up to 2 GB each). The Worker reads it
+    // with the GITHUB_BUILDS_TOKEN secret (set in the dashboard, never in this file).
+    "BUILDS_REPO": "qwertymakesstuff/nothingwebsite-builds"
   },
   // accounts, keys and sessions
   "kv_namespaces": [

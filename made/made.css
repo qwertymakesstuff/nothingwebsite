@@ -129,3 +129,8 @@
 .key-row .used{color:#8fb88f}.key-row .revoked{color:#d08e8e;text-decoration:line-through}
 .key-row button{border:0;background:none;color:#d08e8e;font:inherit;cursor:pointer}
 @media(max-width:700px){.key-row{grid-template-columns:1fr 1fr}}
+
+.rel-picker{border:1px solid var(--line-soft);background:#0a0a0a;padding:12px;margin-top:10px;display:flex;flex-direction:column;gap:8px}
+.rel-picker select,.rel-picker input{width:100%}
+.rel-now{border:1px solid var(--line-soft);padding:10px;margin-bottom:8px;font-size:.78rem;color:var(--muted);line-height:1.6}
+.rel-now strong{color:var(--text);font-weight:400}
