@@ -118,7 +118,7 @@
   <meta property="og:title" content="${esc(g.title)}" />
   <meta property="og:description" content="${esc(g.tagline || '')}" />${cover ? `\n  <meta property="og:image" content="https://missing.website${esc(cover)}" />` : ''}
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=4" />
-  <link rel="stylesheet" href="/made/game.css?v=1" />
+  <link rel="stylesheet" href="/made/game.css?v=2" />
 </head>
 <body class="gp${shots ? '' : ' gp-no-shots'}">
 <div class="gp-backdrop"${cover ? ` style="--cover:url('${esc(cover)}')"` : ''} aria-hidden="true"></div>
@@ -129,6 +129,7 @@
       <h1>${esc(g.title)}</h1>
       ${g.tagline ? `<p class="gp-tagline">${esc(g.tagline)}</p>` : ''}
       <p class="gp-byline">by <a href="/">stalkr</a>${st !== 'completed' ? ` · <span class="gp-status status-${st}">${esc(STATUSES[st].name)}</span>` : ''}</p>
+      ${g.keyed ? `<a class="gp-redeem" href="/made/library.html?game=${esc(g.slug)}">🔑 Have a key? Redeem it</a>` : ''}
     </header>
     <div class="gp-embed">${embed}</div>
     <div class="gp-columns">

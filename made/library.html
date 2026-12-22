@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#151515" />
+  <meta name="robots" content="noindex" />
+  <title>your library — missing.website</title>
+  <link rel="icon" type="image/png" href="/assets/favicon.png?v=4" />
+  <link rel="stylesheet" href="/made/game.css?v=2" />
+</head>
+<body class="gp">
+<nav class="gp-bar"><a class="gp-home" href="/">missing.website</a><span class="gp-crumb">/ <a href="/made/">made here</a> / library</span><span class="gp-sp"></span><span id="whoami"></span></nav>
+<div class="gp-outer">
+  <main class="gp-page lib-page">
+    <header class="gp-header">
+      <h1>Your library</h1>
+      <p class="gp-tagline" id="libIntro">games you own with a key. redeem a key once and the game stays here, ready to download on any device you log in on.</p>
+    </header>
+
+    <!-- not logged in -->
+    <section class="lib-box" id="authBox" hidden>
+      <h2 id="authTitle">Log in</h2>
+      <p class="gp-muted" id="authNote">log in, or make an account, to redeem a key.</p>
+      <form id="authForm" class="lib-form" autocomplete="on">
+        <label>username <input id="username" name="username" autocomplete="username" maxlength="24" required /></label>
+        <label>password <input id="password" name="password" type="password" autocomplete="current-password" maxlength="200" required /></label>
+        <div class="lib-row"><button class="gp-btn" type="submit" id="authSubmit">Log in</button><button class="lib-link" type="button" id="authSwap">new here? make an account</button></div>
+      </form>
+      <p class="lib-status" id="authStatus" aria-live="polite"></p>
+    </section>
+
+    <!-- logged in -->
+    <section class="lib-box" id="redeemBox" hidden>
+      <h2 id="redeemTitle">Redeem a key</h2>
+      <form id="redeemForm" class="lib-row">
+        <input id="keyInput" class="lib-key" placeholder="XXXXX-XXXXX-XXXXX-XXXXX" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="40" aria-label="Game key" />
+        <button class="gp-btn" type="submit" id="redeemBtn">Redeem</button>
+      </form>
+      <p class="lib-status" id="redeemStatus" aria-live="polite"></p>
+    </section>
+
+    <section class="lib-games" id="gamesBox" hidden>
+      <h2>Your games</h2>
+      <div id="gamesList"></div>
+    </section>
+  </main>
+  <footer class="gp-foot"><a href="/made/">browse games</a><span>keys are checked by keys.missing.website</span></footer>
+</div>
+<script src="/made/keys.js?v=1"></script>
+<script src="/made/library.js?v=1"></script>
+</body>
+</html>
