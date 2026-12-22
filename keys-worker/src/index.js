@@ -4,7 +4,8 @@
 //     POST /signup {username, password}     POST /login {username, password}     POST /logout
 //     GET  /me                              -> { username, library: [{ slug, files }] }
 //     POST /redeem {key}                    -> claims the key; the game joins the library for good
-//     GET  /download?slug=&name=            -> the file, only for games in your library
+//     GET  /download?slug=&name=            -> the file (resumable), for games in your library, or anyone
+//                                              when the game's GitHub release is set to "everyone"
 //
 //   Owner (Authorization: Bearer <GitHub token of OWNER>, the studio's token):
 //     GET  /admin/files?slug=               DELETE /admin/files?slug=&name=
@@ -13,12 +14,16 @@
 //     POST /admin/upload/finish {key, uploadId, parts}               POST /admin/upload/abort {key, uploadId}
 //     GET  /admin/keys?slug=                POST /admin/keys {slug, count, note} -> the new keys, shown once
 //     POST /admin/keys/revoke {slug, id}
+//     GET  /admin/releases                  releases in the builds repository (BUILDS_REPO)
+//     GET  /admin/release?slug=             POST /admin/release {slug, tag, access, platform, label}
+//     DELETE /admin/release?slug=           (access: "keys" = owners only, "everyone" = free downloads)
 //
 // Storage: FILES (R2) holds games/<slug>/<file>. DATA (KV) holds
 //   user:<name>              account (PBKDF2 password hash) and library
 //   session:<random>         login session (30 days)
 //   key:<sha-256 of key>     a key's game and who redeemed it (the key itself is never stored)
 //   keyslug:<slug>:<id>      the owner's list of keys for a game (metadata only)
+//   release:<slug>           which release in the builds repository holds the game's big build
 //   rl:<what>:<who>:<hour>   rate-limit counters
 
 const SESSION_DAYS = 30;
@@ -56,7 +61,7 @@ function cors(request, env) {
     'access-control-allow-origin': origin,
     'access-control-allow-credentials': 'true',
     'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
-    'access-control-allow-headers': 'content-type, authorization',
+    'access-control-allow-headers': 'content-type, authorization, range',
     'access-control-max-age': '600',
     vary: 'origin'
   };
@@ -170,6 +175,48 @@ async function me(request, env) {
 }
 
 // ---------- files ----------
+// A game's downloads come from two places: R2 (games/<slug>/<file>, uploaded from the studio) and,
+// for big builds, the assets of a release in the private builds repository on GitHub (BUILDS_REPO),
+// read with the GITHUB_BUILDS_TOKEN secret. release:<slug> in KV says which release and who may
+// download it: "keys" (people who own the game) or "everyone" (free downloads, no key).
+const githubApi = env => env.GITHUB_API || 'https://api.github.com';
+function buildsHeaders(env, extra = {}) {
+  if (!env.GITHUB_BUILDS_TOKEN) throw new Fail(503, 'big builds from GitHub need the GITHUB_BUILDS_TOKEN secret on the key server (see keys-worker/README.md).');
+  return { authorization: `Bearer ${env.GITHUB_BUILDS_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'missing-keys-worker', ...extra };
+}
+function buildsRepo(env) {
+  const repo = String(env.BUILDS_REPO || '');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) throw new Fail(503, 'BUILDS_REPO is not set on the key server.');
+  return repo;
+}
+
+async function releaseByTag(env, tag, fresh) {
+  const cacheKey = new Request(`https://release-cache.invalid/${encodeURIComponent(buildsRepo(env))}/${encodeURIComponent(tag)}`);
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  if (cache && !fresh) {
+    const hit = await cache.match(cacheKey);
+    if (hit) return hit.json();
+  }
+  // releases/tags/<tag> skips drafts, so look through the list (drafts included) for the tag
+  const res = await fetch(`${githubApi(env)}/repos/${buildsRepo(env)}/releases?per_page=100`, { headers: buildsHeaders(env) });
+  if (res.status === 401 || res.status === 403) throw new Fail(502, "GitHub refused the key server's builds token. check GITHUB_BUILDS_TOKEN can read the builds repository.");
+  if (!res.ok) throw new Fail(502, `GitHub answered ${res.status} for the builds repository.`);
+  const rel = (await res.json()).find(r => r.tag_name === tag);
+  if (!rel) return null;
+  const slim = { tag: rel.tag_name, name: rel.name || rel.tag_name, assets: (rel.assets || []).map(a => ({ id: a.id, name: a.name, size: a.size, uploaded: a.updated_at })) };
+  if (cache) await cache.put(cacheKey, new Response(JSON.stringify(slim), { headers: { 'cache-control': 'max-age=300' } }));
+  return slim;
+}
+
+async function releaseFiles(env, slug) {
+  const map = await env.DATA.get(`release:${slug}`, 'json');
+  if (!map) return [];
+  let rel;
+  try { rel = await releaseByTag(env, map.tag); } catch (e) { return []; }
+  if (!rel) return [];
+  return rel.assets.map(a => ({ name: a.name, size: a.size, uploaded: a.uploaded, label: map.label || '', platform: map.platform || 'other', source: 'release', access: map.access }));
+}
+
 async function filesOf(env, slug) {
   const out = [];
   let cursor;
@@ -177,31 +224,91 @@ async function filesOf(env, slug) {
     const page = await env.FILES.list({ prefix: `games/${slug}/`, cursor, include: ['customMetadata', 'httpMetadata'] });
     for (const o of page.objects) {
       const meta = o.customMetadata || {};
-      out.push({ name: o.key.slice(`games/${slug}/`.length), size: o.size, uploaded: o.uploaded, label: meta.label || '', platform: meta.platform || 'other' });
+      out.push({ name: o.key.slice(`games/${slug}/`.length), size: o.size, uploaded: o.uploaded, label: meta.label || '', platform: meta.platform || 'other', source: 'r2' });
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  return out;
+  return out.concat(await releaseFiles(env, slug));
 }
 
 async function libraryOf(env, user) {
   return Promise.all((user.library || []).map(async entry => ({ ...entry, files: await filesOf(env, entry.slug) })));
 }
 
-async function download(request, env, url) {
-  const user = await requireUser(request, env);
-  const slug = url.searchParams.get('slug') || '';
-  const name = url.searchParams.get('name') || '';
-  if (!(user.library || []).some(e => e.slug === slug)) throw new Fail(403, "that game isn't in your library.");
-  const obj = await env.FILES.get(`games/${slug}/${name}`);
-  if (!obj) throw new Fail(404, 'that file is gone. the game may have a newer build in your library.');
-  const headers = new Headers();
-  obj.writeHttpMetadata(headers);
-  headers.set('content-length', String(obj.size));
+function attachmentHeaders(headers, name) {
   headers.set('content-disposition', `attachment; filename="${name.replace(/["\\\r\n]/g, '_')}"`);
   headers.set('cache-control', 'private, no-store');
-  headers.set('etag', obj.httpEtag);
-  return new Response(obj.body, { headers });
+  headers.set('accept-ranges', 'bytes');
+}
+
+// "bytes=START-END" / "bytes=START-" / "bytes=-SUFFIX" -> { offset, length } (one range only)
+function parseRange(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header || '').trim());
+  if (!m || (m[1] === '' && m[2] === '')) return null;
+  let start, end;
+  if (m[1] === '') { start = Math.max(0, size - Number(m[2])); end = size - 1; }
+  else { start = Number(m[1]); end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1); }
+  if (start > end || start >= size) return 'bad';
+  return { offset: start, length: end - start + 1 };
+}
+
+async function download(request, env, url) {
+  const slug = url.searchParams.get('slug') || '';
+  const name = url.searchParams.get('name') || '';
+  const map = await env.DATA.get(`release:${slug}`, 'json');
+  const free = !!(map && map.access === 'everyone');
+
+  // R2 files always need the game in your library; release parts too, unless they're free for everyone
+  async function mustOwn() {
+    const user = await requireUser(request, env);
+    if (!(user.library || []).some(e => e.slug === slug)) throw new Fail(403, "that game isn't in your library.");
+  }
+
+  const head = await env.FILES.head(`games/${slug}/${name}`);
+  if (head) {
+    await mustOwn();
+    const range = parseRange(request.headers.get('range'), head.size);
+    if (range === 'bad') return new Response(null, { status: 416, headers: { 'content-range': `bytes */${head.size}` } });
+    const obj = await env.FILES.get(`games/${slug}/${name}`, range ? { range } : {});
+    const headers = new Headers();
+    obj.writeHttpMetadata(headers);
+    attachmentHeaders(headers, name);
+    headers.set('etag', obj.httpEtag);
+    if (range) {
+      headers.set('content-range', `bytes ${range.offset}-${range.offset + range.length - 1}/${head.size}`);
+      headers.set('content-length', String(range.length));
+      return new Response(obj.body, { status: 206, headers });
+    }
+    headers.set('content-length', String(head.size));
+    return new Response(obj.body, { headers });
+  }
+
+  if (map) {
+    if (!free) await mustOwn();
+    const rel = await releaseByTag(env, map.tag);
+    const asset = rel && rel.assets.find(a => a.name === name);
+    if (asset) {
+      // GitHub answers with a short-lived signed address; fetch that ourselves (without the token)
+      const redirect = await fetch(`${githubApi(env)}/repos/${buildsRepo(env)}/releases/assets/${asset.id}`, {
+        headers: buildsHeaders(env, { accept: 'application/octet-stream' }), redirect: 'manual'
+      });
+      const location = redirect.headers.get('location');
+      let upstream = redirect;
+      if (location) {
+        const fwd = {};
+        if (request.headers.get('range')) fwd.range = request.headers.get('range');
+        upstream = await fetch(location, { headers: fwd });
+      }
+      if (!upstream.ok && upstream.status !== 206) throw new Fail(502, `GitHub couldn't send that file right now (${upstream.status}). try again in a minute.`);
+      const headers = new Headers();
+      headers.set('content-type', 'application/octet-stream');
+      for (const h of ['content-length', 'content-range', 'etag', 'last-modified']) if (upstream.headers.get(h)) headers.set(h, upstream.headers.get(h));
+      attachmentHeaders(headers, name);
+      return new Response(upstream.body, { status: upstream.status === 206 ? 206 : 200, headers });
+    }
+  }
+  if (!free) await mustOwn();
+  throw new Fail(404, 'that file is gone. the game may have a newer build in your library.');
 }
 
 // ---------- keys ----------
@@ -253,7 +360,7 @@ async function requireOwner(request, env) {
   if (seen && Date.now() - seen < 5 * 60 * 1000) return;
   await rateLimit(env, 'admin', clientIp(request), 300);
   // GITHUB_API is only ever set when testing the Worker on a computer, to stand in for GitHub
-  const res = await fetch(`${env.GITHUB_API || 'https://api.github.com'}/user`, {
+  const res = await fetch(`${githubApi(env)}/user`, {
     headers: { authorization: `Bearer ${m[1]}`, accept: 'application/vnd.github+json', 'user-agent': 'missing-keys-worker' }
   });
   if (!res.ok) throw new Fail(401, 'GitHub rejected that token.');
@@ -361,6 +468,39 @@ async function admin(request, env, url, path) {
         await env.DATA.put(`user:${user.username}`, JSON.stringify(user));
       }
     }
+    return json(request, env, { ok: true });
+  }
+
+  // big builds: releases in the private builds repository
+  if (path === '/admin/releases' && m === 'GET') {
+    const res = await fetch(`${githubApi(env)}/repos/${buildsRepo(env)}/releases?per_page=100`, { headers: buildsHeaders(env) });
+    if (!res.ok) throw new Fail(502, res.status === 404 || res.status === 401 || res.status === 403
+      ? `the key server can't read ${buildsRepo(env)}. check the repository exists and GITHUB_BUILDS_TOKEN can read it.`
+      : `GitHub answered ${res.status}.`);
+    const list = (await res.json()).map(r => ({ tag: r.tag_name, name: r.name || r.tag_name, draft: r.draft, assets: (r.assets || []).length, size: (r.assets || []).reduce((n, a) => n + a.size, 0) }));
+    return json(request, env, { ok: true, repo: buildsRepo(env), releases: list });
+  }
+  if (path === '/admin/release' && m === 'GET') {
+    const slug = slugParam(url.searchParams.get('slug'));
+    const map = await env.DATA.get(`release:${slug}`, 'json');
+    if (!map) return json(request, env, { ok: true, release: null });
+    const rel = await releaseByTag(env, map.tag, true);
+    return json(request, env, { ok: true, release: { ...map, found: !!rel, assets: rel ? rel.assets : [] } });
+  }
+  if (path === '/admin/release' && m === 'POST') {
+    const b = await readJson(request);
+    const slug = slugParam(b.slug);
+    const tag = String(b.tag || '').slice(0, 200);
+    const access = b.access === 'everyone' ? 'everyone' : 'keys';
+    const rel = await releaseByTag(env, tag, true);
+    if (!rel) throw new Fail(404, `there's no release tagged "${tag}" in ${buildsRepo(env)}.`);
+    if (!rel.assets.length) throw new Fail(400, 'that release has no files yet. add the parts to it on GitHub first.');
+    const map = { tag, access, platform: String(b.platform || 'other').slice(0, 20), label: String(b.label || '').slice(0, 60), set: new Date().toISOString() };
+    await env.DATA.put(`release:${slug}`, JSON.stringify(map));
+    return json(request, env, { ok: true, release: { ...map, found: true, assets: rel.assets } });
+  }
+  if (path === '/admin/release' && m === 'DELETE') {
+    await env.DATA.delete(`release:${slugParam(url.searchParams.get('slug'))}`);
     return json(request, env, { ok: true });
   }
   throw new Fail(404, 'no such thing.');

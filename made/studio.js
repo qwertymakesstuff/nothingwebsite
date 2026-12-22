@@ -722,7 +722,7 @@
       label.addEventListener('input', () => { d.label = label.value; dirty = true; });
       const what = document.createElement('span');
       what.className = 'what';
-      what.textContent = d.file ? `${d.file.name} · ${mb(d.file.size)} · new` : d.url ? `link: ${d.url}` : `${d.path.split('/').pop()} · ${mb(d.size || 0)} · published`;
+      what.textContent = d.file ? `${d.file.name} · ${mb(d.file.size)} · new` : d.via === 'release' ? `GitHub release · ${d.name} · ${mb(d.size || 0)}` : d.url ? `link: ${d.url}` : `${d.path.split('/').pop()} · ${mb(d.size || 0)} · published`;
       what.title = what.textContent;
       const rm = document.createElement('button');
       rm.type = 'button';
@@ -861,7 +861,8 @@
       const dlMeta = [];
       for (const d of mode === 'none' ? [] : downloads) {
         const label = (d.label || '').trim() || platformName(d.platform);
-        if (d.url) dlMeta.push({ label, platform: d.platform, url: d.url });
+        if (d.via === 'release') dlMeta.push({ label, platform: d.platform, url: d.url, via: 'release', name: d.name, size: d.size });
+        else if (d.url) dlMeta.push({ label, platform: d.platform, url: d.url });
         else if (d.path) { keep.add(`${slug}/${d.path}`); dlMeta.push({ label, platform: d.platform, path: d.path, size: d.size }); }
         else {
           const path = `downloads/${uniqueName(d.file.name, takenDl)}`;
@@ -904,6 +905,7 @@
       games = [meta, ...games.filter(g => g.slug !== slug)];
       writes.set(GAMES_PATH, JSON.stringify(games, null, 2) + '\n');
 
+      const hadFreeRelease = !!(editing && (editing.downloads || []).some(d => d.via === 'release'));
       const deletes = existing.filter(p => !writes.has(p) && !keep.has(p));
       await commit(`${editing ? 'Update' : 'Publish'} game: ${title}`, writes, deletes);
 
@@ -930,6 +932,12 @@
       renderCover();
       renderList();
       if (!keysLoadedFor || keysLoadedFor !== slug) refreshKeys();
+      if (hadFreeRelease && !dlMeta.some(d => d.via === 'release')) {
+        // the parts were taken off the page, so stop the key server handing them out for free too
+        MadeKeys.call(`/admin/release?slug=${slug}`, { token }).then(r => {
+          if (r.release && r.release.access === 'everyone') return MadeKeys.call(`/admin/release?slug=${slug}`, { method: 'DELETE', token });
+        }).then(() => refreshKeys()).catch(() => {});
+      }
       setStatus($('publishStatus'), 'published! waiting for GitHub Pages to put it live (usually a minute or two). the link shows up here when it is.', 'success');
       waitUntilLive(slug, now);
     } catch (e) {
@@ -958,16 +966,18 @@
     const slug = editing.slug;
     keysStatus('checking the key server…');
     try {
-      const [files, keys] = await Promise.all([
+      const [files, keys, rel] = await Promise.all([
         MadeKeys.call(`/admin/files?slug=${slug}`, { token }),
-        MadeKeys.call(`/admin/keys?slug=${slug}`, { token })
+        MadeKeys.call(`/admin/keys?slug=${slug}`, { token }),
+        MadeKeys.call(`/admin/release?slug=${slug}`, { token }).catch(e => ({ release: null, error: e.message }))
       ]);
       if (!editing || editing.slug !== slug) return;
       keysLoadedFor = slug;
       $('keysBody').hidden = false;
-      renderLocked(files.files);
+      renderLocked(files.files.filter(f => f.source !== 'release'));
       renderKeyList(keys.keys);
-      keysStatus('');
+      renderRelease(rel.release);
+      keysStatus(rel.error ? `releases: ${rel.error}` : '');
     } catch (e) {
       $('keysBody').hidden = true;
       $('keysOffline').hidden = false;
@@ -1022,7 +1032,7 @@
       keysStatus(`uploaded ${f.name}. everyone who owns the game can download it now.`, 'success');
       if (!$('keyed').checked) keysStatus(`uploaded ${f.name}. tick "show a 'have a key? redeem it' button" above and publish, so people can find where to redeem.`, 'success');
       const files = await MadeKeys.call(`/admin/files?slug=${editing.slug}`, { token });
-      renderLocked(files.files);
+      renderLocked(files.files.filter(f => f.source !== 'release'));
     } catch (err) {
       keysStatus(err.message, 'error');
     }
@@ -1099,6 +1109,116 @@
     a.download = `${editing ? editing.slug : 'game'}-keys-${new Date().toISOString().slice(0, 10)}.txt`;
     a.click();
   });
+
+  // ---------- big builds from GitHub releases ----------
+  // Parts of a split archive (game.7z.001, game.part1.rar, game.zip.002...) get "part 1 of 8" labels.
+  function partLabels(assets) {
+    const parts = assets.filter(a => /\.(\d{3})$|\.part\d+\.rar$|\.z\d{2}$/i.test(a.name));
+    return assets.map(a => {
+      const i = parts.indexOf(a);
+      return i >= 0 && parts.length > 1 ? `Part ${i + 1} of ${parts.length}` : '';
+    });
+  }
+
+  async function openReleasePicker(box, access) {
+    const slug = editing ? editing.slug : $('slug').value.replace(/-+$/, '');
+    if (!SLUG_RE.test(slug)) return status('pick the game\'s address first.', 'error');
+    if (!box.hidden) { box.hidden = true; return; }
+    box.hidden = false;
+    box.textContent = 'loading releases from your builds repository…';
+    let data;
+    try { data = await MadeKeys.call('/admin/releases', { token }); }
+    catch (e) { box.textContent = e.offline ? "the key server isn't reachable, so releases can't be listed." : e.message; return; }
+    box.innerHTML = '';
+    const intro = document.createElement('p');
+    intro.className = 'hint-line';
+    intro.style.margin = '0';
+    intro.textContent = data.releases.length
+      ? `releases in ${data.repo}. ${access === 'everyone' ? 'every file in the one you pick becomes a free download button on the page.' : 'only people who own the game (with a key) can download its files.'}`
+      : `${data.repo} has no releases yet. make one on GitHub, drag the game's parts into it, then come back.`;
+    box.append(intro);
+    if (!data.releases.length) return;
+    const pick = document.createElement('select');
+    data.releases.forEach(r => {
+      const o = document.createElement('option');
+      o.value = r.tag;
+      o.textContent = `${r.name}${r.name !== r.tag ? ` (${r.tag})` : ''} · ${r.assets} file${r.assets === 1 ? '' : 's'} · ${mb(r.size)}${r.draft ? ' · draft' : ''}`;
+      pick.append(o);
+    });
+    const plat = document.createElement('select');
+    Object.entries(PLATFORM_LABELS).forEach(([id, name]) => { const o = document.createElement('option'); o.value = id; o.textContent = name; plat.append(o); });
+    const label = document.createElement('input');
+    label.className = 'editor-input';
+    label.placeholder = 'label (optional), e.g. Windows · full game';
+    label.maxLength = 60;
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'editor-button';
+    go.textContent = access === 'everyone' ? 'add its files as free downloads' : 'use it as the locked build';
+    go.addEventListener('click', async () => {
+      go.disabled = true;
+      try {
+        const res = await MadeKeys.call('/admin/release', { method: 'POST', token, body: { slug, tag: pick.value, access, platform: plat.value, label: label.value.trim() } });
+        box.hidden = true;
+        if (access === 'everyone') {
+          const labels = partLabels(res.release.assets);
+          downloads = downloads.filter(d => d.via !== 'release');
+          res.release.assets.forEach((a, i) => downloads.push({
+            platform: plat.value,
+            label: [label.value.trim(), labels[i]].filter(Boolean).join(' · ') || a.name,
+            url: MadeKeys.downloadUrl(slug, a.name), via: 'release', name: a.name, size: a.size
+          }));
+          dirty = true;
+          renderDownloads();
+          status(`added ${res.release.assets.length} file${res.release.assets.length === 1 ? '' : 's'} from ${pick.value}. publish to put the download buttons on the page.`, 'success');
+        } else {
+          keysStatus(`${pick.value} is now the locked build. people who own the game see its files in their library.`, 'success');
+        }
+        refreshKeys();
+      } catch (e) {
+        (access === 'everyone' ? status : keysStatus)(e.message, 'error');
+      } finally {
+        go.disabled = false;
+      }
+    });
+    box.append(pick, plat, label, go);
+  }
+  $('relPickFree').addEventListener('click', () => openReleasePicker($('relPickerFree'), 'everyone'));
+  $('relPickKeys').addEventListener('click', () => openReleasePicker($('relPickerKeys'), 'keys'));
+
+  function renderRelease(rel) {
+    const box = $('relCurrent');
+    box.innerHTML = '';
+    if (!rel) return;
+    const div = document.createElement('div');
+    div.className = 'rel-now';
+    const head = document.createElement('div');
+    head.innerHTML = `<strong></strong> · ${rel.access === 'everyone' ? 'free for everyone (download buttons on the page)' : 'keys only (in owners\' libraries)'}`;
+    head.querySelector('strong').textContent = `release ${rel.tag}`;
+    div.append(head);
+    if (!rel.found) {
+      const warn = document.createElement('div');
+      warn.style.color = '#d08e8e';
+      warn.textContent = "that release isn't in the builds repository any more, so nothing can be downloaded from it.";
+      div.append(warn);
+    }
+    (rel.assets || []).forEach(a => { const line = document.createElement('div'); line.textContent = `${a.name} · ${mb(a.size)}`; div.append(line); });
+    const stop = document.createElement('button');
+    stop.type = 'button';
+    stop.className = 'text-button';
+    stop.textContent = 'stop using this release';
+    stop.addEventListener('click', async () => {
+      if (!confirm(rel.access === 'everyone' ? 'Stop the free downloads from this release? Remove its download buttons and publish too.' : 'Stop using this release? Owners will no longer see its files in their library.')) return;
+      try {
+        await MadeKeys.call(`/admin/release?slug=${editing.slug}`, { method: 'DELETE', token });
+        if (rel.access === 'everyone') { downloads = downloads.filter(d => d.via !== 'release'); renderDownloads(); dirty = true; }
+        keysStatus('stopped using that release.' + (rel.access === 'everyone' ? ' publish to take the download buttons off the page.' : ''), 'success');
+        refreshKeys();
+      } catch (e) { keysStatus(e.message, 'error'); }
+    });
+    div.append(stop);
+    box.append(div);
+  }
 
   // Checks the page every few seconds until GitHub Pages serves this exact version, then gives the link.
   // Opening the page sooner would show "not found", and the browser would remember that for hours.

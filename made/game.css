@@ -109,3 +109,6 @@ a:hover{color:#ffb79e}
 .gp-redeem{display:inline-block;margin-top:14px;background:transparent;border:1px solid var(--link);color:var(--link);text-decoration:none;font-weight:700;padding:7px 14px;border-radius:3px;font-size:.88rem}
 .gp-redeem:hover{background:rgba(233,150,122,.12);color:#ffb79e}
 @media(max-width:600px){.lib-box,.lib-games{padding-left:16px;padding-right:16px}.lib-game{grid-template-columns:96px minmax(0,1fr);gap:12px}}
+
+.gp-parts-note{margin:0 0 10px;padding:10px 12px;border:1px solid #3a3a3a;border-radius:3px;background:#202020;font-size:.88rem;color:#cfc8c8}
+.gp-parts-note code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:.85em}

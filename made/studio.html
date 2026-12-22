@@ -9,7 +9,7 @@
   <link rel="icon" type="image/png" href="/assets/favicon.png?v=4" />
   <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Special+Elite&family=VT323&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=4" />
+  <link rel="stylesheet" href="/style.css?v=13" /><link rel="stylesheet" href="/blog-extra.css?v=1" /><link rel="stylesheet" href="/made/made.css?v=5" />
 </head>
 <body>
 <div class="noise" aria-hidden="true"></div>
@@ -172,6 +172,11 @@
           <input id="linkLabel" class="editor-input" type="text" maxlength="60" placeholder="label, e.g. Windows (64-bit)" style="flex:1;min-width:160px" />
           <button id="addLink" type="button" class="editor-button secondary">add link</button>
         </div>
+        <div class="row" style="margin-top:10px">
+          <button id="relPickFree" type="button" class="editor-button secondary">+ big game from a GitHub release</button>
+          <span class="hint-line" style="margin:0">for free downloads of any size: parts up to 2 GB each, kept in your private builds repository.</span>
+        </div>
+        <div id="relPickerFree" class="rel-picker" hidden></div>
         <div id="downloadList" class="download-edit-list"></div>
       </div>
       <div class="full">
@@ -217,6 +222,10 @@
         </div>
         <p class="hint-line">any size. replacing a file with the same name updates it for everyone who owns the game.</p>
         <div id="lockedList" class="download-edit-list"></div>
+        <label class="field-label">locked build from a GitHub release <span style="text-transform:none;letter-spacing:0">(big games, free)</span></label>
+        <div id="relCurrent"></div>
+        <div class="row"><button id="relPickKeys" type="button" class="editor-button secondary">pick a release</button><span class="hint-line" style="margin:0">for builds over a few GB: split into parts under 2 GB, put them in a release in your private builds repository, then pick it here.</span></div>
+        <div id="relPickerKeys" class="rel-picker" hidden></div>
 
         <label class="field-label">make keys</label>
         <div class="row">
@@ -238,8 +247,8 @@
 </main>
 <script src="/made/templates.js?v=1"></script>
 <script src="/made/zip.js?v=1"></script>
-<script src="/made/page-template.js?v=5"></script>
+<script src="/made/page-template.js?v=6"></script>
 <script src="/made/keys.js?v=1"></script>
-<script src="/made/studio.js?v=5"></script>
+<script src="/made/studio.js?v=6"></script>
 </body>
 </html>

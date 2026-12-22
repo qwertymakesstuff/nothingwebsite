@@ -58,6 +58,17 @@
       if (!entry.files.length) {
         body.append(el('p', 'gp-muted', g.status === 'completed' || !g.status ? 'no files to download yet.' : "it's yours. there's nothing to download yet: check back when the game has a build."));
       }
+      const parts = entry.files.filter(f => /\.(\d{3})$|\.part\d+\.rar$|\.z\d{2}$/i.test(f.name));
+      if (parts.length > 1) {
+        const note = el('p', 'gp-parts-note');
+        note.append(`this game comes in ${parts.length} parts. download all of them into the same folder, then open the first one (ending in .001) with `);
+        const link = el('a', '', '7-Zip');
+        link.href = 'https://www.7-zip.org/';
+        link.target = '_blank';
+        link.rel = 'noopener';
+        note.append(link, ' (free) and extract it. it joins the parts by itself.');
+        body.append(note);
+      }
       entry.files.forEach(f => {
         const row = el('div', 'gp-dl');
         const a = el('a', 'gp-btn', 'Download');
