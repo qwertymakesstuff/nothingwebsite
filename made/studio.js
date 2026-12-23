@@ -1026,7 +1026,7 @@
       await MadeKeys.uploadLocked(token, editing.slug, f, {
         label: $('lockedLabel').value.trim(),
         platform: $('lockedPlatform').value,
-        onProgress: p => keysStatus(`uploading ${f.name}… ${Math.round(p * 100)}%`)
+        onProgress: (p, note) => keysStatus(`uploading ${f.name}… ${Math.round(p * 100)}%${note ? ` · ${note}` : ''}`)
       });
       $('lockedLabel').value = '';
       keysStatus(`uploaded ${f.name}. everyone who owns the game can download it now.`, 'success');

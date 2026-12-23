@@ -134,3 +134,4 @@
 .rel-picker select,.rel-picker input{width:100%}
 .rel-now{border:1px solid var(--line-soft);padding:10px;margin-bottom:8px;font-size:.78rem;color:var(--muted);line-height:1.6}
 .rel-now strong{color:var(--text);font-weight:400}
+.rel-picker[hidden]{display:none}

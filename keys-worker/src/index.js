@@ -10,7 +10,7 @@
 //   Owner (Authorization: Bearer <GitHub token of OWNER>, the studio's token):
 //     GET  /admin/files?slug=               DELETE /admin/files?slug=&name=
 //     POST /admin/upload/start {slug, name, label, platform, type}   -> { key, uploadId }
-//     PUT  /admin/upload/part?key=&uploadId=&part=   (body: one chunk, 5-90 MB except the last)
+//     PUT  /admin/upload/part?key=&uploadId=&part=   (body: one chunk, 5-90 MB except the last; the studio sends 20 MB)
 //     POST /admin/upload/finish {key, uploadId, parts}               POST /admin/upload/abort {key, uploadId}
 //     GET  /admin/keys?slug=                POST /admin/keys {slug, count, note} -> the new keys, shown once
 //     POST /admin/keys/revoke {slug, id}
@@ -404,8 +404,11 @@ async function admin(request, env, url, path) {
     if (!key.startsWith('games/')) throw new Fail(400, 'bad upload.');
     const part = Number(url.searchParams.get('part'));
     if (!(part >= 1 && part <= 10000)) throw new Fail(400, 'bad part number.');
+    // Stream the piece straight into R2 rather than holding it in memory: a Worker only has 128 MB,
+    // and reading a big piece whole can go over that, which Cloudflare answers with an error page.
+    if (!request.headers.get('content-length')) throw new Fail(411, 'each piece has to say how big it is.');
     const up = env.FILES.resumeMultipartUpload(key, url.searchParams.get('uploadId') || '');
-    const done = await up.uploadPart(part, await request.arrayBuffer());
+    const done = await up.uploadPart(part, request.body);
     return json(request, env, { ok: true, partNumber: done.partNumber, etag: done.etag });
   }
   if (path === '/admin/upload/finish' && m === 'POST') {
