@@ -30,9 +30,10 @@
 
   const downloadUrl = (slug, name) => `${API}/download?slug=${encodeURIComponent(slug)}&name=${encodeURIComponent(name)}`;
 
-  // Owner uploads go in 50 MB pieces, so any size works (the key server takes up to 100 MB a request).
+  // Owner uploads go in 20 MB pieces (up to 200 GB a file). A piece that fails is tried again a few
+  // times before the upload gives up, so a short drop in the connection doesn't lose the whole thing.
   async function uploadLocked(token, slug, file, { label, platform, onProgress } = {}) {
-    const CHUNK = 50 * 1024 * 1024;
+    const CHUNK = 20 * 1024 * 1024;
     const start = await call('/admin/upload/start', { method: 'POST', token, body: { slug, name: file.name, label, platform, type: file.type } });
     const parts = [];
     try {
@@ -40,7 +41,20 @@
       for (let i = 0; i < total; i++) {
         const piece = file.slice(i * CHUNK, Math.min(file.size, (i + 1) * CHUNK));
         const q = `?key=${encodeURIComponent(start.key)}&uploadId=${encodeURIComponent(start.uploadId)}&part=${i + 1}`;
-        const done = await call('/admin/upload/part' + q, { method: 'PUT', token, body: piece, raw: true });
+        let done;
+        for (let attempt = 1; ; attempt++) {
+          try {
+            done = await call('/admin/upload/part' + q, { method: 'PUT', token, body: piece, raw: true });
+            break;
+          } catch (e) {
+            if (attempt >= 4 || (e.status && e.status < 500)) {
+              e.message = `piece ${i + 1} of ${total} wouldn't upload: ${e.offline ? 'the connection to the key server dropped or it refused the piece' : e.message}. nothing was saved; try again.`;
+              throw e;
+            }
+            if (onProgress) onProgress(i / total, `piece ${i + 1} failed, trying again (${attempt} of 3)…`);
+            await new Promise(r => setTimeout(r, 2000 * attempt));
+          }
+        }
         parts.push({ partNumber: done.partNumber, etag: done.etag });
         if (onProgress) onProgress((i + 1) / total);
       }
